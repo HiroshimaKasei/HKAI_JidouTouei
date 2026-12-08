@@ -2,7 +2,20 @@
 
 **AI Automatic Projection Inspection** — A Windows-based camera/SAM-to-PDF overlay workstation for production profile inspection, with a browser interface accessible from authorized company LAN computers.
 
-> This README documents the **uploaded repository snapshot**. For development contracts, read [`AGENTS.md`](AGENTS.md); for file/data/control flow, read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Known issues and unimplemented plans are in [`docs/REVIEW_NOTES.md`](docs/REVIEW_NOTES.md).
+## はじめに ｜ 日本語の操作手順書
+
+**[図でわかる操作手順書（PDF・全6ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
+
+| やりたいこと | ページ |
+|---|---|
+| 新しいメインPCにインストールする | 1 |
+| 毎日の起動・図面を開く・撮影する | 2 |
+| 部品の輪郭を指定して確定する | 3 |
+| 図面に合わせて移動・回転する | 4 |
+| 保存する・結果PDFと編集用ファイルを取り出す | 5 |
+| 保存済みの検査を再開する・終了する | 6 |
+
+The PDF is self-contained and prints on A4 landscape. To read the HTML offline, keep the guide's `assets` folder beside it. All pictured inspection data is synthetic.
 
 ## What the application does
 
@@ -10,7 +23,7 @@ The central factory PC acquires frames from an Imaging Source DFK 33UX178 camera
 
 The current UI uses **Camera | PDF Overlay | Inspector** resizable panels. Languages: Japanese (default) and English. The application is named **AI自動投影** in both. The *PDF* workspace supports zoom and pan; the *camera* viewer does not.
 
-### Features available in this snapshot
+### Available features
 
 - React 18 + Vite + TypeScript, `react-pdf`/PDF.js and React-Konva.
 - FastAPI backend with ImagingControl4 camera service, official SAM ViT-B and OpenCV contour extraction.
@@ -33,21 +46,16 @@ Google Drive OAuth, Shared Drive browsing/synchronization, administrator authent
 
 ## First-time Windows installation
 
-From the repository root:
+**メインPCのみ：フォルダーを展開し、`setup_workstation.bat` をダブルクリックしてください。**
+完了後はデスクトップのカメラアイコン「AI自動投影」から起動します。他のLAN端末はブラウザーだけで利用できます。
 
-1. Install Python 3.11 and Node.js 20+.
-2. Run **`prepare_lan.bat`** (creates `.venv`, installs Python packages, restores frontend packages using `npm ci`, and builds the production React frontend).
-3. On the main camera PC, verify ImagingControl4 Python bindings in the project's venv (they are **not** included in `backend/requirements.txt` in this snapshot):
+1. Extract the application to a permanent, writable folder on the main PC (not inside a ZIP). Double-click **[setup_workstation.bat](setup_workstation.bat)** with an internet connection. If needed, it requests Node.js LTS, the Microsoft Visual C++ x64 Redistributable, and standalone 64-bit Python 3.11 through Windows Package Manager. Approve installer prompts only if company policy permits. Without WinGet, use the corresponding IT-approved installers and rerun setup. Git is not needed for setup.
+2. Setup creates or reuses the project-local `.venv`, installs the pinned Python dependencies (including matching Torch/Torchvision, SAM and Windows IC4 bindings), checks dependencies and imports, restores locked npm packages, and builds the production interface. It does not erase existing projects, replace an incompatible `.venv`, change the firewall, or start a server. Correct any reported error and rerun.
+3. Setup creates **AI自動投影** on the current user's desktop with the smiling camera icon. Use this shortcut for daily startup. To recreate it after moving the folder, double-click **[create_desktop_shortcut.bat](create_desktop_shortcut.bat)**. To stage a link elsewhere, pass an existing folder path in quotes. The shortcut references the icon in the application folder; do not remove it.
 
-   ```powershell
-   .\.venv\Scripts\python.exe -m pip install imagingcontrol4
-   .\.venv\Scripts\python.exe -c "import imagingcontrol4 as ic4; ic4.Library.init(); print(ic4.DeviceEnum.devices())"
-   ```
+**Before the first inspection:** provision the official `models/sam_vit_b_01ec64.pth` separately. For live capture install the vendor's camera runtime/driver, plug in the DFK and check acquisition; the IC4 Python binding is not a USB driver. A missing checkpoint does not block software setup, but segmentation cannot work without it. Check CUDA separately if GPU acceleration is required.
 
-4. Put the official SAM checkpoint at `models/sam_vit_b_01ec64.pth` and verify PyTorch's CPU/CUDA setup.
-5. Run **`create_desktop_shortcut.bat`** once. It creates `AI自動投影.lnk` on the current user's Windows desktop.
-
-> Follow company security rules for software installation and camera access. The ZIP archive does not contain the trained SAM weights.
+For unattended **software preparation only**, run [prepare_lan.bat](prepare_lan.bat); it returns a nonzero exit code on failure. No desktop shortcut is created by that command. Daily launch never reinstalls packages.
 
 ## Daily operation
 
@@ -93,7 +101,8 @@ backend/
   app/schemas/models.py       Pydantic project payloads
   run_server.py               production uvicorn entrypoint
   tests/                      pytest tests
-prepare_lan.bat               one-time setup/build
+setup_workstation.bat         first-run setup/build and desktop shortcut
+prepare_lan.bat               reusable dependency install/build
 launch_operator.bat            daily launcher
 create_desktop_shortcut.bat    Windows shortcut
 stop_operator.bat              stop launcher-managed backend
@@ -124,7 +133,7 @@ npm.cmd --prefix frontend run test
 npm.cmd --prefix frontend run build
 ```
 
-**Audit of uploaded ZIP:** backend pytest **14 passed** (Python 3.13 review environment, without physical IC4 camera); frontend tests/build could not be rerun because npm packages were unavailable offline. These are environment-limited findings, not an assertion that production hardware has been validated.
+**Windows onboarding validation:** Starting without a project venv or frontend packages, setup installed dependencies, built the production UI and created a staged shortcut. In that installation **73 backend tests** and **54 frontend tests** passed. Standalone Python and Node were already present. This does not certify fresh OS prerequisite installation, physical DFK acquisition, or GPU inference.
 
 ## Development guidance
 

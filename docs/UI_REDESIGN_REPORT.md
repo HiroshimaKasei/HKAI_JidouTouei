@@ -1,5 +1,7 @@
 # Phase 1 UI redesign report
 
+**Historical milestone.** The counts and screenshots described below belong to Phase 1. For the current colors, control positions and compact layout, see the [design system](UI_DESIGN_SYSTEM.md) and [operator manual](user_guide/AI自動投影_かんたん操作ガイド.pdf).
+
 ## Audit findings
 
 - The previous compact breakpoint placed the inspector below the two primary
@@ -59,6 +61,5 @@
 - Verify saved and exported PDF geometry against rotated, cropped and mixed-size
   pages. The existing 1000 px display-page coordinate convention is not a
   physical calibration or a completed PDF-native migration.
-- The backend can import `.hkai` archives, but the UI still has no archive
-  picker or PDF/archive download controls. Drive integration is not present.
+- Phase 1 did not expose archive import or artifact downloads. [Phase 2](PHASE2_IMPLEMENTATION_REPORT.md) subsequently added both; Drive integration remains unimplemented.
 - Backend-supplied error details may remain in their original language.

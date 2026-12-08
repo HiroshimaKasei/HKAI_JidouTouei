@@ -1,6 +1,6 @@
 # AGENTS.md — AI自動投影 (AI Automatic Projection Inspection)
 
-> **Applies to the entire repository.** Instructions for Codex, Claude Code and other coding agents. Read this and `docs/ARCHITECTURE.md` before editing. This document describes the uploaded repository snapshot; verify the current checkout (`git status`, code and tests) before acting.
+> **Applies to the entire repository.** Read this and `docs/ARCHITECTURE.md` before editing. Verify the current checkout, code and tests before acting.
 
 ## 1. Mission and deployment
 
@@ -29,7 +29,8 @@ Build a reliable, approachable Windows 11 factory workstation for overlaying a c
 | Vector `result.pdf` writer | `backend/app/services/pdf_export_service.py` |
 | FastAPI routes, LAN gate, static frontend | `backend/app/main.py`, `backend/app/routers/` |
 | Single-operator lease | `backend/app/services/operator_session_service.py` |
-| One-time setup and daily launcher | `prepare_lan.bat`, `launch_operator.bat`, `create_desktop_shortcut.bat`, `stop_operator.bat` |
+| One-time onboarding, software prep and daily launcher | `setup_workstation.bat`, `prepare_lan.bat`, `launch_operator.bat`, `create_desktop_shortcut.bat`, `stop_operator.bat` |
+| Operator-facing instructions and printable screenshots | [Japanese HTML manual](docs/user_guide/AI自動投影_かんたん操作ガイド.html) and its matching six-page PDF |
 
 More detailed flow diagrams, endpoints, coordinate spaces and file layouts are in `docs/ARCHITECTURE.md`. See `docs/REVIEW_NOTES.md` for observed risks, not assumptions.
 
@@ -48,7 +49,7 @@ More detailed flow diagrams, endpoints, coordinate spaces and file layouts are i
 11. **User experience:** Japanese is default; all new user-facing controls need `ja` and `en` translations. Name remains **AI自動投影**. Keep 3 panels: camera left, PDF center, inspector right; no zoom/reconnect on resizing.
 12. **No unrelated rewrites:** Preserve the working DFK/IC4, SAM, contour extraction, PDF, `.hkai`, LAN and launcher workflows. Use scoped, testable changes.
 
-## 4. Current feature truth (uploaded ZIP)
+## 4. Current feature boundaries
 
 **Implemented in source:** resizable workspace with compact inspector drawer; localStorage widths; ja/en switch; live/test image switch; no camera zoom; 90° camera rotation; prompt+SAM acceptance; reversible sample edits and numeric placement; line styles; Konva PDF overlay with view-only recenter; local project picker, archive import and saved-artifact downloads; local `result.pdf` and `.hkai`; FastAPI static LAN server; operator lease.
 
@@ -67,8 +68,8 @@ npm.cmd --prefix frontend ci
 npm.cmd --prefix frontend run test
 npm.cmd --prefix frontend run build
 
-# One-time install/build for factory PC
-.\prepare_lan.bat
+# One-time install/build and desktop shortcut for factory PC
+.\setup_workstation.bat
 
 # Daily launch / stop
 .\launch_operator.bat
@@ -77,7 +78,7 @@ npm.cmd --prefix frontend run build
 
 Development mode: `start.bat` or `python backend/run_server.py` from the correct Python/import context plus `npm --prefix frontend run dev` (port 5173). Production LAN: FastAPI serves built `frontend/dist` at port 8000. Backend default LAN host `0.0.0.0`; enforce actual company subnets through `HKAI_TRUSTED_LAN_CIDRS` and Windows Firewall.
 
-Python 3.11 recommended, Node.js 20+. `models/sam_vit_b_01ec64.pth` must be provisioned separately. Camera PC needs ImagingControl4 (currently **not pinned** in backend requirements). SAM uses official ViT-B, with `SAM_DEVICE=auto|cpu|cuda` and lazy model loading. GPU availability and vendor drivers must be verified on the physical PC; CI without camera/CUDA is not hardware validation.
+Python 3.11 recommended, Node.js 20+. `models/sam_vit_b_01ec64.pth` must be provisioned separately. Windows requirements include the ImagingControl4 binding; the native driver is a separate prerequisite. SAM uses official ViT-B, with `SAM_DEVICE=auto|cpu|cuda` and lazy model loading. GPU availability and vendor drivers must be verified on the physical PC; CI without camera/CUDA is not hardware validation.
 
 ## 6. Testing obligations by area
 
@@ -88,17 +89,18 @@ Python 3.11 recommended, Node.js 20+. `models/sam_vit_b_01ec64.pth` must be prov
 - **SAM:** `backend/tests/test_sam_*`; use mocks for heavyweight hardware/model dependencies; don't claim real GPU inference unless executed.
 - **LAN/security:** `backend/tests/test_camera_session_deployment.py`; operator exclusivity, CIDR filtering, restart state and not confusing locking with authentication.
 
-**Observed audit (this ZIP):** `PYTHONPATH=backend python -m pytest backend/tests -q` passed **14 tests** in a non-Windows Python 3.13 review environment, with FastAPI `on_event` deprecation warnings. Frontend tests/build were **not run here** because npm offline dependencies were missing; do not mark them passed without running them on an appropriately provisioned machine.
+**Windows onboarding check:** 73 backend and 54 frontend tests passed in a freshly prepared environment. The production build and shortcut were verified. This is not physical camera or GPU qualification.
 
 ## 7. Change process for future agents
 
-1. Print `git status -sb`, current commit hash and file tree before edits; the upload ZIP has no `.git` metadata, so no commit is inferred from it.
+1. Print `git status -sb`, current commit hash and file tree before edits. In a ZIP without `.git`, do not infer a commit.
 2. Read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/REVIEW_NOTES.md`; then inspect exact live code and tests for the requested feature.
 3. State a short implementation plan and list invariants at risk.
 4. Change the smallest cohesive set of files; add bilingual strings when adding UI.
 5. Run the relevant frontend/backend tests and build, and report precisely what ran and what did not.
 6. Describe schema/API changes, old-project migration, hardware/manual checks, and known risks. Never claim tests you have not run.
 7. Never commit models, company source PDFs, real captures, tokens, `data/`, `.venv/`, `frontend/dist/`, server logs or secrets.
+8. When operator steps change, update the illustrated HTML and reprint its PDF with backgrounds, A4 landscape, no browser headers or footers. Use synthetic parts and drawings only. Check page breaks and refresh the first-page proof.
 
 ## 8. Future Google Drive implementation boundary
 

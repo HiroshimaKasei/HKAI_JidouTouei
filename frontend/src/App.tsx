@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import companyLogo from "./assets/hiroshima-kasei.png";
 import {
   acceptMask,
   capture,
@@ -835,28 +836,28 @@ export function App() {
   return (
     <div className="app-root">
       <header className="topbar">
-        <div className="brand">AI自動投影</div>
-        <label className="action-btn">
-          {t("openPdf")}
-          <input type="file" accept="application/pdf" onChange={onOpenPdf} disabled={isSaving} />
-        </label>
-        <button className="action-btn primary-action" onClick={onCapture}>{t("capture")}</button>
-        <button className="action-btn" onClick={onSaveProject} disabled={isSaving}>{t(isSaving ? "saving" : "save")}</button>
-        <button className="action-btn" onClick={() => setProjectPickerOpen(true)} disabled={isSaving}>{t("load")}</button>
-        <label className="action-btn">{t("importArchive")}<input type="file" accept=".hkai" onChange={onImportProject} disabled={isSaving || isImporting} /></label>
-        {artifacts?.pdf ? <a className="action-btn" href={resolveApiPath(artifacts.pdf)} download={`${projectIdRef.current}.pdf`}>{t("downloadPdf")}</a> : null}
-        {artifacts?.archive ? <a className="action-btn" href={resolveApiPath(artifacts.archive)} download={`${projectIdRef.current}.hkai`}>{t("downloadArchive")}</a> : null}
-        <button className="action-btn layout-reset" onClick={resetLayout}>{t("resetLayout")}</button>
-        {compactLayout ? <button ref={inspectorToggleRef} className="inspector-toggle" aria-expanded={inspectorOpen} aria-controls="inspector-drawer" onClick={() => setInspectorOpen((open) => !open)}>{t(inspectorOpen ? "hideInspector" : "showInspector")}</button> : null}
-        <div className="status-summary" tabIndex={0} title={`${translateStatus(language, gpuStatus)}\n${translateStatus(language, statusText)}\n${t(isDirty ? "unsaved" : "saved")}`}>
-          <span>{translateStatus(language, gpuStatus)}</span>
-          <span aria-live="polite">{translateStatus(language, statusText)}</span>
-          <span>{t(isSaving ? "saving" : isDirty ? "unsaved" : "saved")}</span>
-          {captureId ? <span>{t("temporaryCapture")}</span> : null}
+        <div className="brand">
+          <img src={companyLogo} alt="Hiroshima Kasei" width="1847" height="192" />
+          <h1>AI自動投影</h1>
         </div>
-        <div className="language-switch" role="group" aria-label={t("language")}>
-          <button className={language === "ja" ? "active" : ""} onClick={() => setLanguage("ja")}>日本語</button>
-          <button className={language === "en" ? "active" : ""} onClick={() => setLanguage("en")}>English</button>
+        <div className="project-actions" role="group" aria-label={t("project")}>
+          <span className="group-caption" aria-hidden="true">{t("project")}</span>
+          <button onClick={() => setProjectPickerOpen(true)} disabled={isSaving}>{t("load")}</button>
+          <label className="action-btn">{t("importArchive")}<input type="file" accept=".hkai" onChange={onImportProject} disabled={isSaving || isImporting} /></label>
+          <div className="save-group">
+            <button onClick={onSaveProject} disabled={isSaving}>{t(isSaving ? "saving" : "save")}</button>
+            <span className={isDirty ? "save-state pending" : "save-state"} role="status">{t(isSaving ? "saving" : isDirty ? "unsaved" : "saved")}</span>
+          </div>
+          {artifacts?.pdf ? <a className="action-btn" href={resolveApiPath(artifacts.pdf)} download={`${projectIdRef.current}.pdf`}>{t("downloadPdf")}</a> : null}
+          {artifacts?.archive ? <a className="action-btn" href={resolveApiPath(artifacts.archive)} download={`${projectIdRef.current}.hkai`}>{t("downloadArchive")}</a> : null}
+        </div>
+        <div className="workspace-actions">
+          <button onClick={resetLayout}>{t("resetLayout")}</button>
+          {compactLayout ? <button ref={inspectorToggleRef} className="inspector-toggle" aria-expanded={inspectorOpen} aria-controls="inspector-drawer" onClick={() => setInspectorOpen((open) => !open)}>{t(inspectorOpen ? "hideInspector" : "showInspector")}</button> : null}
+          <div className="language-switch" role="group" aria-label={t("language")}>
+            <button lang="ja" aria-pressed={language === "ja"} onClick={() => setLanguage("ja")}>日本語</button>
+            <button lang="en" aria-pressed={language === "en"} onClick={() => setLanguage("en")}>English</button>
+          </div>
         </div>
       </header>
       {saveError || operationalError ? <div className="operation-error" role="alert"><span>{saveError || operationalError}</span><button onClick={() => { setSaveError(""); if (operationalError) setStatusText("Ready"); }}>{t("dismiss")}</button></div> : null}
@@ -864,6 +865,7 @@ export function App() {
       <main className={compactLayout ? "layout-grid compact-layout" : "layout-grid"} style={{ "--camera-pane-width": `${renderedPanelWidths.camera}px`, "--pdf-pane-width": `${renderedPanelWidths.pdf}px` } as React.CSSProperties}>
         <section className="camera-pane">
           <CameraPanel
+            headerAction={<button className="primary-action" onClick={onCapture}>{t("capture")}</button>}
             frozenImageHex={frozenImageHex}
             frozenSize={frozenSize}
             promptPoints={prompts}
@@ -877,7 +879,7 @@ export function App() {
           >
             {captureId ? <div className="hint warn" role="status">{t("temporaryCapture")}</div> : null}
             <SegmentationControls
-              language={language} prompts={prompts.length} isPredicting={isPredicting} hasSegCandidates={hasSegCandidates} hasLatestPrediction={hasLatestPrediction}
+              language={language} hasCapture={Boolean(captureId)} prompts={prompts.length} isPredicting={isPredicting} hasSegCandidates={hasSegCandidates} hasLatestPrediction={hasLatestPrediction}
               candidateScores={candidateScores} selectedCandidateIndex={selectedCandidateIndex} selectedMaskDataUrl={selectedMaskDataUrl}
               onUndoPrompt={onUndoPrompt} onResetPrompts={onResetPrompts} onRedoSegmentation={onRedoSegmentation} onAcceptMask={onAcceptMask} onCancelSegmentation={onCancelSegmentation}
               onSelectCandidate={(index) => { setSelectedCandidateIndex(index); setMaskPreviewHex(candidateMasks[index] ?? ""); }}
@@ -889,6 +891,7 @@ export function App() {
 
         <section className="pdf-pane">
           <PdfOverlayPanel
+            headerAction={<label className="action-btn">{t("openPdf")}<input type="file" accept="application/pdf" onChange={onOpenPdf} disabled={isSaving} /></label>}
             pdfSource={pdfSource}
             selectedPage={selectedPage}
             setSelectedPage={(page) => { if (page !== selectedPage) { setSelectedPage(page); markDirty(); } }}
@@ -915,6 +918,10 @@ export function App() {
         />
         </div>
       </main>
+      <footer className="status-bar">
+        <span aria-live="polite">{translateStatus(language, statusText)}</span>
+        <span>{translateStatus(language, gpuStatus)}</span>
+      </footer>
       {projectPickerOpen ? <ProjectPicker language={language} onClose={() => setProjectPickerOpen(false)} onLoad={onLoadProject} /> : null}
     </div>
   );

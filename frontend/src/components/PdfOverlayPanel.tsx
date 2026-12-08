@@ -8,6 +8,7 @@ import type { SampleData } from "../types/models";
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
 type Props = {
+  headerAction?: React.ReactNode;
   pdfSource: string | File | null;
   selectedPage: number;
   setSelectedPage: (v: number) => void;
@@ -94,6 +95,7 @@ export function transformedContourBounds(sample: SampleData, overlayScale: numbe
 }
 
 export function PdfOverlayPanel({
+  headerAction,
   pdfSource,
   selectedPage,
   setSelectedPage,
@@ -379,11 +381,12 @@ export function PdfOverlayPanel({
 
   const stageW = pageSize.width;
   const stageH = pageSize.height;
+  const emptyWorkspace = !pdfSource && samples.length === 0;
 
   return (
     <div className="panel pdf-panel">
-      <div className="panel-title">{translate(language, "pdfOverlay")}</div>
-      <div className="page-toolbar">
+      <div className="panel-title"><h2>{translate(language, "pdfOverlay")}</h2>{headerAction}</div>
+      {!emptyWorkspace && <div className="page-toolbar">
         <button onClick={() => setSelectedPage(Math.max(1, selectedPage - 1))} disabled={!pdfSource || selectedPage <= 1}>{translate(language, "previous")}</button>
         <span>{translate(language, "page")} {selectedPage}{numPages ? ` / ${numPages}` : ""}</span>
         <button onClick={() => setSelectedPage(Math.min(numPages, selectedPage + 1))} disabled={!numPages || selectedPage >= numPages}>{translate(language, "next")}</button>
@@ -392,7 +395,7 @@ export function PdfOverlayPanel({
         <button type="button" onClick={() => { fitNewDocument.current = false; fitView("width"); }} disabled={!pdfSource || renderedPage !== pageRequest}>{translate(language, "fitWidth")}</button>
         <button type="button" onClick={() => { fitNewDocument.current = false; setPdfZoom(1); setViewportPan({ x: 0, y: 0 }); }} disabled={!pdfSource}>{translate(language, "resetView")}</button>
         <button type="button" onClick={recenterSelectedContour} disabled={!selectedBounds} title={translate(language, "recenterContour")}>{translate(language, "recenterContour")}</button>
-      </div>
+      </div>}
       <div
         ref={viewportRef}
         className="pdf-viewport"
@@ -428,7 +431,7 @@ export function PdfOverlayPanel({
                 }
               }}
             />
-          </Document> : <div className="pdf-empty">{translate(language, "noPdf")}</div>}
+          </Document> : null}
           <div className="overlay-stage-wrap">
             <Stage width={stageW} height={stageH} onMouseMove={onStageMouseMove} onMouseUp={onViewportMouseUp}>
               <Layer>
@@ -473,8 +476,15 @@ export function PdfOverlayPanel({
             </Stage>
           </div>
         </div>
+        {emptyWorkspace && <div className="pdf-welcome">
+          <svg width="44" height="52" viewBox="0 0 44 52" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path fill="white" d="M5 2h22l12 12v35H5z" /><path d="M27 2v12h12M12 35V21h6v7h8v-7h6v14z" />
+          </svg>
+          <strong>{translate(language, "noPdf")}</strong>
+          <span>{translate(language, "openDrawingHint")}</span>
+        </div>}
       </div>
-      <div className="hint">{translate(language, "pdfHint")}</div>
+      {!emptyWorkspace && <div className="hint">{!pdfSource && `${translate(language, "noPdf")} · `}{translate(language, "pdfHint")}</div>}
     </div>
   );
 }

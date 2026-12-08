@@ -1,5 +1,7 @@
 # Phase 2 implementation report
 
+**Historical milestone.** Validation counts below describe Phase 2 only. The current [README](../README.md) covers branded UI and one-click Windows onboarding. The [Japanese visual manual](user_guide/AI自動投影_かんたん操作ガイド.pdf) shows the current save, download, import and reopen controls.
+
 ## Initial state and confirmed causes
 
 - Initial checkout: clean `main` at `02a4f859835c3692cb2fd2f95afeccd8ee765e2a`.

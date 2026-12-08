@@ -1,11 +1,11 @@
 # Review notes and prioritized follow-ups
 
-Audit basis: uploaded `HKAI_JidouTouei-main (1).zip`, inspected in the current conversation. This ZIP contains no Git metadata: **commit hash/current remote `main` not verified**. These are implementation findings, not physical-hardware test results.
+These notes distinguish software checks from factory-PC qualification. Operator instructions are in the [illustrated Japanese manual](user_guide/AI自動投影_かんたん操作ガイド.pdf).
 
 ## Tests actually executed
 
-- `PYTHONPATH=backend python -m pytest backend/tests -q` → **14 passed**, 2 FastAPI `@app.on_event` deprecation warnings; review machine used Python 3.13 and CPU Torch, not the target Windows/DFK hardware environment.
-- `npm ci --prefix frontend --offline --no-audit --no-fund` → **could not complete**, missing `yallist-3.1.1.tgz` from local npm cache. Frontend Vitest/build **not executed** in this review. Run `npm ci`, `npm --prefix frontend run test`, `npm --prefix frontend run build` on a connected/provisioned development PC.
+- Windows onboarding: created a new local venv, restored frontend packages, built the UI and inspected the staged `.lnk` target and icon. The fresh standalone Python environment passed **73 backend tests** and **54 frontend tests**. A failing Conda-based Torch import was detected during setup, before creating a shortcut.
+- Desktop and compact Japanese/English layouts were checked at 1920×1080, 1366×768 and 1024×576. The populated inspection workflow used synthetic inputs. Physical DFK, model inference, CUDA, and first-time WinGet installations remain manual checks.
 
 ## Resolved: destructive recenter
 
@@ -34,14 +34,14 @@ Audit basis: uploaded `HKAI_JidouTouei-main (1).zip`, inspected in the current c
 ## P2: Camera input and hardware checks
 
 - `frontend/src/components/CameraPanel.tsx:onUploadTestMode` now retains the input element before awaiting so its value can be reset after upload.
-- `backend/app/services/camera_service.py` rotates 90° by default and handles live/test source switching; test IC4 acquisition/reconnect race on the real DFK 33UX178 with rapid switching. Installation file `backend/requirements.txt` lacks `imagingcontrol4`.
+- `backend/app/services/camera_service.py` rotates 90° by default and handles live/test source switching; test IC4 acquisition/reconnect race on the real DFK 33UX178 with rapid switching. Windows setup now installs the IC4 Python binding; verify the native driver separately.
 - Camera orientation is in-memory and not currently a persisted operator setting. Avoid double rotation when reopening saved images.
 
 ## P2: UI and documentation polish
 
 - Some runtime status strings remain English-only because `translateStatus` only maps known exact phrases. Audit unlocalized statuses/confirmation dialogs before claiming complete bilingual coverage.
 - Review three-pane breakpoint behavior at 1366×768 and on resizes to ensure inspector remains accessible and no stage-pointer offsets appear.
-- Root `README.md` in the uploaded ZIP has an outdated feature list and test notes. Replace with the paired README/AGENTS/ARCHITECTURE documentation in this package.
+- Keep synthetic guide screenshots and printable instructions aligned with the labels and locations in the Japanese UI.
 - Consider moving deprecated FastAPI `@app.on_event("shutdown")` to lifespan at a safe maintenance point.
 
 ## Regression checklist for every significant change

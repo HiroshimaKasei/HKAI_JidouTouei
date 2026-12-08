@@ -12,7 +12,7 @@ set "ERROR_LOG_FILE=%LOG_DIR%\server-error.log"
 set "PID_FILE=%LOG_DIR%\server.pid"
 
 if not exist "%VENV_PY%" (
-  echo [ERROR] AI Jidou Touei is not prepared. Run prepare_lan.bat once first.
+  echo [ERROR] AI Jidou Touei is not prepared. Run setup_workstation.bat once first.
   exit /b 1
 )
 if not exist "%ROOT%frontend\dist\index.html" (
@@ -31,7 +31,7 @@ if not errorlevel 1 (
 )
 
 del /q "%PID_FILE%" >nul 2>nul
-powershell -NoProfile -Command "$process = Start-Process -FilePath '%VENV_PY%' -ArgumentList '%ROOT%backend\run_server.py' -WorkingDirectory '%ROOT%backend' -RedirectStandardOutput '%LOG_FILE%' -RedirectStandardError '%ERROR_LOG_FILE%' -PassThru; $process.Id | Set-Content -NoNewline '%PID_FILE%'"
+powershell -NoProfile -Command "$ErrorActionPreference = 'Stop'; $process = Start-Process -FilePath $env:VENV_PY -ArgumentList 'run_server.py' -WorkingDirectory (Join-Path $env:ROOT 'backend') -RedirectStandardOutput $env:LOG_FILE -RedirectStandardError $env:ERROR_LOG_FILE -PassThru; $process.Id | Set-Content -NoNewline -LiteralPath $env:PID_FILE"
 if errorlevel 1 (
   echo [ERROR] Failed to start AI Jidou Touei. Check "%LOG_FILE%".
   exit /b 1

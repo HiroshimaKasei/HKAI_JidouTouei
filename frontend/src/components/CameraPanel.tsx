@@ -5,6 +5,7 @@ import { translate, type Language } from "../i18n";
 import type { CameraStatus, PromptPoint } from "../types/models";
 
 type Props = {
+  headerAction?: React.ReactNode;
   frozenImageHex: string;
   frozenSize: { width: number; height: number } | null;
   promptPoints: PromptPoint[];
@@ -23,6 +24,7 @@ function hexPngToDataUrl(hex: string): string {
 }
 
 export function CameraPanel({
+  headerAction,
   frozenImageHex,
   frozenSize,
   promptPoints,
@@ -181,9 +183,9 @@ export function CameraPanel({
 
   return (
     <div className="panel camera-panel">
-      <div className="panel-title">{translate(language, "camera")}</div>
+      <div className="panel-title"><h2>{translate(language, "camera")}</h2>{headerAction}</div>
       <div className="camera-meta">
-        <span>{cameraStatus?.camera_name ?? translate(language, "cameraUnavailable")}</span>
+        {cameraStatus ? <span>{cameraStatus.camera_name}</span> : null}
         <strong>{translate(language, frozenImageHex ? "frozenCapture" : !cameraStatus ? "cameraUnavailable" : cameraStatus.mode === "test" ? "loadedSource" : "liveSource")}</strong>
         {cameraStatus?.mode === "camera" && !cameraStatus.camera_connected ? <span className="warn">{translate(language, "reconnecting")}</span> : null}
       </div>
@@ -208,21 +210,16 @@ export function CameraPanel({
         {promptMarkers}
       </div>
       <div className="source-switch" role="group" aria-label={translate(language, "cameraSource")}>
-        <button type="button" aria-pressed={cameraStatus?.mode !== "test"} onClick={onSelectLiveCamera}>
-          {translate(language, "liveCamera")}
+        <button type="button" onClick={onSelectLiveCamera}>
+          {translate(language, frozenImageHex || cameraStatus?.mode === "test" ? "returnLive" : "liveCamera")}
         </button>
         <label className="test-upload">
           {translate(language, "openImage")}
           <input type="file" accept="image/*" onChange={onUploadTestMode} />
         </label>
-        {cameraStatus?.mode === "test" ? (
-          <button type="button" onClick={onSelectLiveCamera}>
-            {translate(language, "returnLive")}
-          </button>
-        ) : null}
       </div>
       {loadErr ? <div className="error-text">{loadErr}</div> : null}
-      <div className="hint">{translate(language, "positiveHint")}</div>
+      <div className="hint">{translate(language, frozenImageHex ? "positiveHint" : "captureHint")}</div>
       {children}
     </div>
   );

@@ -1,6 +1,6 @@
 # Architecture & Data Contracts — AI自動投影
 
-> Grounded in the uploaded repository snapshot. Not a claim of a particular Git commit or deployed Windows state.
+> Implementation reference. For Windows setup, daily use and annotated screens, see the [Japanese visual manual](user_guide/AI自動投影_かんたん操作ガイド.pdf). An installed workstation still needs hardware verification.
 
 ## 1. Runtime deployment
 
@@ -136,10 +136,13 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 
 ## 8. Start, logging and deployment
 
-- `prepare_lan.bat`: one-time dependency/build preparation; it does not include `imagingcontrol4` in the pinned requirements.
-- `create_desktop_shortcut.bat`: creates `AI自動投影.lnk` by PowerShell Unicode character construction.
+- `setup_workstation.bat`: interactive Windows onboarding; runs software preparation, then creates the operator's desktop shortcut. Does not launch the server.
+- Prerequisite path: Node.js 20+ with npm, the Visual C++ x64 runtime, and standalone 64-bit Python (3.11 preferred for a new venv). If missing, setup requests approved WinGet packages or stops with manual instructions. The venv is never deleted automatically.
+- `prepare_lan.bat`: checks runtimes, requests missing prerequisites via WinGet, provisions the local venv, checks Python dependencies/imports and builds the locked frontend. Windows requirements include IC4 bindings; the native camera driver and SAM weights are separately provisioned.
+- `create_desktop_shortcut.bat`: creates `AI自動投影.lnk` for the daily launcher using the local multiresolution camera icon.
 - `launch_operator.bat`: health checks port 8000, starts one server, creates `logs/server.pid` and output logs, opens browser.
 - `stop_operator.bat`: kills recorded process tree.
+- Only the main PC runs setup, the server and stop. A LAN client uses a browser; closing a tab does not stop the server. An operator must check save/export status before stopping.
 - Default trusted CIDRs include private ranges; restrict to actual company subnet(s). Production single origin at port 8000; never port-forward publicly.
 
 ## 9. Future feature boundaries

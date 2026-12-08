@@ -91,6 +91,18 @@ describe("PdfOverlayPanel recentering", () => {
   });
 
   describe("PDF viewport and asynchronous rendering", () => {
+    it("replaces idle drawing guidance with overlay controls even for a sample without a PDF", () => {
+      const props = { pdfSource: null, selectedPage: 1, setSelectedPage: vi.fn(), selectedSampleId: null,
+        setSelectedSampleId: vi.fn(), overlayScale: 1, onUpdateSample: vi.fn(), language: "en" as const };
+      const { rerender } = render(<PdfOverlayPanel {...props} samples={[]} />);
+      expect(screen.getByText(/Choose Open PDF/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Recenter Contour" })).not.toBeInTheDocument();
+      rerender(<PdfOverlayPanel {...props} samples={[sample({ pageNumber: 1 })]} selectedSampleId="001" />);
+      expect(screen.queryByText(/Choose Open PDF/)).not.toBeInTheDocument();
+      expect(screen.getByTestId("sample")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Recenter Contour" })).toBeEnabled();
+    });
+
     it("resets and fits each new document using its rendered page dimensions, without modifying samples", () => {
       pdfMock.manual = true;
       const selected = sample({ pageNumber: 1 });

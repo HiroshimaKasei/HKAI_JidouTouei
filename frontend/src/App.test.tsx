@@ -6,8 +6,9 @@ import { translate, translateStatus, translationKeys } from "./i18n";
 import type { PromptPoint, SampleData } from "./types/models";
 
 vi.mock("./components/PdfOverlayPanel", () => ({
-  PdfOverlayPanel: ({ selectedSampleId, onUpdateSample }: { selectedSampleId: string | null; onUpdateSample: (id: string, patch: Partial<SampleData["transform"]>) => void }) => (
+  PdfOverlayPanel: ({ headerAction, selectedSampleId, onUpdateSample }: { headerAction: React.ReactNode; selectedSampleId: string | null; onUpdateSample: (id: string, patch: Partial<SampleData["transform"]>) => void }) => (
     <div data-testid="pdf-overlay">
+      {headerAction}
       {selectedSampleId ? <button onClick={() => onUpdateSample(selectedSampleId, { tx: 123, ty: 456, rotationDeg: 37 })}>Move selected sample</button> : null}
     </div>
   ),
@@ -19,14 +20,17 @@ vi.mock("./components/CameraPanel", () => ({
     onAddPoint,
     onOpenImage,
     onReturnToLive,
+    headerAction,
     children,
   }: {
     onAddPoint: (p: PromptPoint) => void;
     onOpenImage: (file: File) => Promise<void>;
     onReturnToLive: () => Promise<void>;
+    headerAction: React.ReactNode;
     children: React.ReactNode;
   }) => (
     <div>
+      {headerAction}
       <button onClick={() => onAddPoint({ x: 10, y: 10, label: 1 })}>Add Positive</button>
       <button onClick={() => onAddPoint({ x: 3, y: 3, label: 0 })}>Add Negative</button>
       <button onClick={() => void onOpenImage(new File(["image"], "fixture.png", { type: "image/png" }))}>Open Image</button>
@@ -245,6 +249,7 @@ describe("App reliability regression", () => {
   it("returns from an image source to live preview without removing accepted samples", async () => {
     render(<App />);
     await createSample();
+    expect(screen.getByText("Segmentation").closest("details")).toHaveAttribute("open");
 
     fireEvent.click(screen.getByRole("button", { name: "Open Image" }));
     await waitFor(() => expect(apiMock.uploadTestImage).toHaveBeenCalled());
@@ -252,7 +257,8 @@ describe("App reliability regression", () => {
 
     await waitFor(() => expect(apiMock.clearTestImage).toHaveBeenCalled());
     expect(screen.getByText("Sample 001 (P1)")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Accept Mask" })).toBeDisabled();
+    expect(screen.getByText("Segmentation").closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("Accept Mask")).toBeDisabled();
   });
 
   it("loads a selected project from the dialog and restores focus", async () => {

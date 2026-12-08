@@ -2,6 +2,7 @@ import { translate, type Language } from "../i18n";
 
 type Props = {
   language: Language;
+  hasCapture: boolean;
   prompts: number;
   isPredicting: boolean;
   hasSegCandidates: boolean;
@@ -18,20 +19,20 @@ type Props = {
 };
 
 export function SegmentationControls({
-  language, prompts, isPredicting, hasSegCandidates, hasLatestPrediction, candidateScores,
+  language, hasCapture, prompts, isPredicting, hasSegCandidates, hasLatestPrediction, candidateScores,
   selectedCandidateIndex, selectedMaskDataUrl, onUndoPrompt, onResetPrompts, onRedoSegmentation,
   onAcceptMask, onCancelSegmentation, onSelectCandidate,
 }: Props) {
   return (
-    <section className="segmentation-controls" aria-label={translate(language, "segmentation")}>
-      <div className="section-heading">
+    <details className="segmentation-controls" open={hasCapture}>
+      <summary>
         <strong>{translate(language, "segmentation")}</strong>
         <span aria-live="polite">{isPredicting ? translate(language, "processing") : `${translate(language, "promptCount")}: ${prompts}`}</span>
-      </div>
+      </summary>
       <div className="control-row">
         <button onClick={onUndoPrompt} disabled={prompts === 0 || isPredicting}>{translate(language, "undo")}</button>
         <button onClick={onResetPrompts} disabled={prompts === 0 || isPredicting}>{translate(language, "resetPrompts")}</button>
-        <button onClick={onRedoSegmentation} disabled={isPredicting}>{translate(language, "redo")}</button>
+        <button onClick={onRedoSegmentation} disabled={!hasCapture || isPredicting}>{translate(language, "redo")}</button>
       </div>
       <div className="control-row">
         <label htmlFor="mask-candidate">{translate(language, "candidateScore")}</label>
@@ -45,6 +46,6 @@ export function SegmentationControls({
         <button className="primary-action" onClick={onAcceptMask} disabled={!hasSegCandidates || isPredicting || !hasLatestPrediction}>{translate(language, "acceptMask")}</button>
         <button onClick={onCancelSegmentation}>{translate(language, "cancel")}</button>
       </div>
-    </section>
+    </details>
   );
 }

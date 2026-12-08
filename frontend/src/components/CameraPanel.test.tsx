@@ -84,7 +84,7 @@ describe("CameraPanel coordinate mapping", () => {
     const p = onAddPoint.mock.calls[0][0] as PromptPoint;
     expect(Math.round(p.x)).toBe(560);
     expect(Math.round(p.y)).toBe(270);
-    expect(screen.getByText("Left click: positive. Right click: negative.")).toBeInTheDocument();
+    expect(screen.getByText(/Left-click to include/)).toBeInTheDocument();
   });
 
   it("keeps image coordinates aligned after the panel is resized", () => {

@@ -1,80 +1,150 @@
 <!doctype html>
 <html lang="ja">
 <head>
-  <meta charset="utf-8">
-  <title>AI自動投影 かんたん操作ガイド</title>
-  <style>
-    @page { size: A4 portrait; margin: 12mm 13mm; }
-    * { box-sizing: border-box; }
-    body { margin: 0; color: #21312d; font-family: "Meiryo", "Yu Gothic", sans-serif; font-size: 10.5pt; line-height: 1.36; }
-    h1, h2, p, figure { margin: 0; }
-    h1 { font-size: 22pt; line-height: 1.15; color: #214b3a; letter-spacing: .01em; }
-    h1 span { font-size: 15pt; margin-left: .5em; color: #21312d; }
-    h2 { font-size: 12pt; line-height: 1.2; color: #214b3a; border-left: 3mm solid #2c5f4a; padding-left: 2mm; margin-bottom: 2mm; }
-    .intro { margin: 2mm 0 3mm; }
-    .diagram { display: block; width: 100%; height: auto; }
-    figcaption { font-size: 9pt; color: #52635b; margin-top: 1mm; }
-    .legend { display: grid; grid-template-columns: 1fr 1.28fr 1fr; gap: 3mm; margin: 2mm 0 3mm; font-size: 9.5pt; line-height: 1.3; }
-    .legend b { color: #214b3a; }
-    .steps { display: grid; gap: 1.5mm; margin-bottom: 3mm; }
-    .step { display: grid; grid-template-columns: 7mm 1fr; gap: 2mm; align-items: start; }
-    .number { background: #2c5f4a; color: white; border-radius: 50%; width: 6.5mm; height: 6.5mm; text-align: center; line-height: 6.5mm; font-weight: bold; font-size: 10pt; }
-    .step strong { color: #214b3a; }
-    .mouse { display: grid; grid-template-columns: 1fr 1.25fr; gap: 4mm; margin-bottom: 3mm; }
-    table { border-collapse: collapse; width: 100%; font-size: 9.5pt; line-height: 1.25; }
-    caption { text-align: left; font-weight: bold; background: #eaf2ed; padding: 1mm 2mm; }
-    td { padding: .8mm 2mm; border-bottom: 1px solid #d6dfda; vertical-align: top; }
-    td:first-child { white-space: nowrap; font-weight: bold; }
-    .note { border: 1px solid #b5c6bc; border-left: 3mm solid #2c5f4a; background: #f3f6f5; padding: 2mm 3mm; font-size: 9.5pt; }
-    .note strong { color: #214b3a; }
-    @media screen {
-      body { width: 184mm; margin: 12mm auto; }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI自動投影｜図でわかる操作手順書</title>
+<style>
+@page { size: A4 landscape; margin: 10mm; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #eaf1f5; color: #20313c; font: 12pt/1.5 "Meiryo","Yu Gothic",sans-serif; }
+nav, .sheet { width: min(275mm, 100%); margin: 5mm auto; }
+nav { display: flex; flex-wrap: wrap; gap: .75em; padding: 2mm; }
+nav a { color: #23485d; }
+.sheet { padding: 6mm; background: white; }
+.eyebrow, footer { display: flex; justify-content: space-between; align-items: center; gap: 1em; color: #47606f; font-size: 10pt; font-weight: bold; }
+.eyebrow { border-bottom: 1px solid #b5c7d1; padding-bottom: 2mm; }
+h1,h2 { margin: 3mm 0 1mm; color: #23485d; font-size: 26pt; line-height: 1.25; }
+h3, p, figure { margin: 0; }
+h3 { margin-bottom: 2mm; font-size: 15pt; line-height: 1.35; }
+.lead { margin-bottom: 4mm; color: #415763; }
+.grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4mm; }
+.three { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.wide-left { grid-template-columns: 1.6fr 1fr; }
+.card { border: 1px solid #b6c8d1; border-radius: 3mm; padding: 4mm; min-width: 0; }
+.card p + p { margin-top: 2mm; }
+.num { display: inline-grid; place-content: center; width: 7mm; height: 7mm; margin-right: 1.5mm; border-radius: 50%; color: white; background: #315f78; font: bold 13pt/1 sans-serif; vertical-align: middle; }
+.shot { display: block; width: 100%; max-height: 79mm; object-fit: contain; border-radius: 1.5mm; background: #f4f7f9; }
+.overview { width: 100%; height: auto; }
+.strip { max-height: 15mm; margin: 1mm 0 3mm; object-position: left; }
+.tall { height: 72mm; }
+.short { max-height: 52mm; }
+.diagram { display: grid; place-items: center; min-height: 36mm; padding: 3mm; margin-bottom: 3mm; background: #edf4f7; border-radius: 2mm; text-align: center; }
+.diagram svg { width: 23mm; height: 20mm; color: #315f78; }
+.diagram img { width: 22mm; height: 22mm; }
+.diagram b { font-size: 12pt; }
+.steps { display: flex; flex-wrap: wrap; align-items: center; gap: 2mm; margin: 3mm 0; }
+.steps b, .key { padding: 1mm 2mm; border: 1px solid #8da5b3; border-radius: 1.5mm; color: #23485d; background: #f3f7fa; }
+.key { display: inline-block; font-weight: bold; }
+.note { border-left: 1.6mm solid #ba8031; background: #fff3df; padding: 2.5mm 4mm; margin: 3mm 0; }
+.ok { border-color: #46735c; background: #edf5f0; }
+.tiny, figcaption { color: #4a606d; font-size: 10pt; }
+figcaption { margin-top: 2mm; }
+.label { display: block; color: #315f78; font-weight: bold; margin: 3mm 0 1mm; }
+code { font: bold 10.5pt/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+.mouse { display: flex; align-items: center; gap: 3mm; margin: 2mm 0; }
+.mouse svg { flex: 0 0 10mm; width: 10mm; height: 12mm; }
+.rule { border: 0; border-top: 1px solid #ccd9df; margin: 3mm 0; }
+footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
+.icons { position: absolute; width: 0; height: 0; overflow: hidden; }
+@media screen and (max-width: 700px) {
+  .grid, .three, .wide-left { grid-template-columns: 1fr; }
+  h1,h2 { font-size: 20pt; } .sheet { margin: 3mm auto; padding: 4mm; }
+}
+@media print {
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  nav { display: none; } body { background: white; }
+  .sheet { display: flex; flex-direction: column; width: 275mm; height: 189mm; margin: 0 auto; padding: 3mm 4mm; break-after: page; }
+  .sheet:last-child { break-after: auto; }
+  footer { margin-top: auto; } .note { flex: none; }
+}
+</style>
 </head>
 <body>
-  <h1>AI自動投影 <span>かんたん操作ガイド</span></h1>
-  <p class="intro">部品の画像からAIで輪郭を抽出し、PDF図面に重ねます。<br>輪郭の位置や角度を調整し、作業内容を保存できます。</p>
+<svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+  <symbol id="folder" viewBox="0 0 80 64"><path d="M5 14q0-5 5-5h23l7 8h30q5 0 5 5v27H5z" fill="#315f78"/><path d="M6 22h68l-6 33H10z" fill="#a9cbd9" stroke="#315f78" stroke-width="3"/></symbol>
+  <symbol id="terminal" viewBox="0 0 80 64"><rect x="4" y="6" width="72" height="52" rx="6" fill="#244759"/><path d="m17 24 10 8-10 8m16 0h19" fill="none" stroke="#fff5df" stroke-width="4"/></symbol>
+  <symbol id="mouse-left" viewBox="0 0 36 48"><rect x="4" y="2" width="28" height="44" rx="13" fill="#eaf2f6" stroke="#315f78" stroke-width="2"/><path d="M17 3Q5 3 5 18v4h12z" fill="#315f78"/><path d="M4 23h28" stroke="#315f78"/></symbol>
+  <symbol id="mouse-right" viewBox="0 0 36 48"><rect x="4" y="2" width="28" height="44" rx="13" fill="#eaf2f6" stroke="#315f78" stroke-width="2"/><path d="M19 3q12 0 12 15v4H19z" fill="#315f78"/><path d="M4 23h28" stroke="#315f78"/></symbol>
+  <symbol id="file" viewBox="0 0 80 64"><path d="M19 3h31l13 13v44H19z" fill="white" stroke="#315f78" stroke-width="3"/><path d="M49 4v14h13M28 34h25m-25 9h20" fill="none" stroke="#7696a6" stroke-width="3"/></symbol>
+</defs></svg>
+<nav aria-label="目次"><b>目次</b><a href="#install">① 初期設定</a><a href="#start">② 起動</a><a href="#mask">③ 輪郭抽出</a><a href="#align">④ 配置</a><a href="#save">⑤ 保存</a><a href="#resume">⑥ 再開・終了</a></nav>
 
-  <h2>画面の見方</h2>
-  <figure>
-    <img class="diagram" src="assets/画面構成.svg" alt="左からカメラ、PDF・輪郭オーバーレイ、編集パネルを配置した画面構成">
-    <figcaption>画面構成イメージ（部品と図面は説明用の例です）</figcaption>
-  </figure>
-  <div class="legend">
-    <p><b>① カメラ</b><br>画像を確認し、輪郭を抽出します。</p>
-    <p><b>② PDF・輪郭表示</b><br>図面上の輪郭の位置や角度を調整します。</p>
-    <p><b>③ 編集パネル</b><br>サンプル選択と線の設定をします。</p>
+<section class="sheet" id="install">
+  <div class="eyebrow"><span>AI自動投影 ｜ 図でわかる操作手順書</span><span>初回のみ · メインPC</span></div>
+  <h1>① 新しいPCを準備する</h1>
+  <p class="lead">カメラをつなぐWindows 11 PCで行います。他の社内PCは設定不要です。</p>
+  <div class="grid three">
+    <article class="card"><div class="diagram"><svg aria-hidden="true"><use href="#folder"/></svg><b>ZIP → フォルダー</b></div><h3><span class="num">1</span>すべて展開</h3><p>書き込みできる場所を選びます。展開したフォルダーを開きます。</p></article>
+    <article class="card"><div class="diagram"><svg aria-hidden="true"><use href="#terminal"/></svg><code>setup_workstation.bat</code></div><h3><span class="num">2</span>ダブルクリック</h3><p>インターネットに接続します。必要な部品のインストールを待ちます。</p></article>
+    <article class="card"><div class="diagram"><img src="assets/shortcut.png" alt="笑顔の青いカメラアイコン"><b>AI自動投影</b></div><h3><span class="num">3</span>完了を確認</h3><p>「ソフトの準備完了！」が目印です。デスクトップにアイコンができます。</p></article>
   </div>
+  <div class="note"><b>実機を使う前に、管理担当者へ</b><br>撮影にはカメラドライバーが必要です。輪郭抽出にはモデルが必要です。<br>配置先：<code>models\sam_vit_b_01ec64.pth</code></div>
+  <p class="tiny">途中で止まったとき：エラーを控えます。担当者に確認し、直してからもう一度実行します。</p>
+  <footer><span>初期設定 → 起動 → 輪郭抽出 → 配置 → 保存 → 再開・終了</span><span>1 / 6</span></footer>
+</section>
 
-  <h2>基本操作</h2>
-  <div class="steps">
-    <div class="step"><span class="number">1</span><p><strong>PDFを開く</strong>　「PDFを開く」を押し、図面を選びます。</p></div>
-    <div class="step"><span class="number">2</span><p><strong>撮影する</strong>　部品を映して「撮影」を押します。画像は「画像を開く」で選び、「撮影」を押します。</p></div>
-    <div class="step"><span class="number">3</span><p><strong>輪郭を抽出する</strong>　撮影画像で、含めたい場所を左クリック、除きたい場所を右クリックします。処理後、候補を確認して「マスクを確定」を押します。</p></div>
-    <div class="step"><span class="number">4</span><p><strong>図面に合わせる</strong>　輪郭線を左ドラッグで移動、右ドラッグで回転します。線は編集パネルで設定します。</p></div>
-    <div class="step"><span class="number">5</span><p><strong>保存する</strong>　「保存」を押し、結果を確認します。再開時は「読み込み」で保存済みプロジェクトを選び、もう一度「読み込み」を押します。</p></div>
+<section class="sheet" id="start">
+  <div class="eyebrow"><span>AI自動投影 ｜ 毎日の作業</span><span>起動・新しい検査</span></div>
+  <h2>② 起動して、図面を開く</h2>
+  <p class="lead">メインPCではデスクトップのカメラをダブルクリックします。ブラウザーが開きます。</p>
+  <div class="grid wide-left">
+    <figure class="card"><img class="shot overview" src="assets/workspace.png" alt="実際の日本語画面。左はカメラ、中央は図面、右は編集パネル。"><div class="steps"><b>左：撮影</b> → <b>中央：図面</b> → <b>右：編集</b></div><figcaption>画面例の部品と図面は練習用です。画面が狭いときは上部の「編集パネルを開く」を押します。</figcaption></figure>
+    <article class="card"><h3><span class="num">1</span>図面を選ぶ</h3><img class="shot strip" src="assets/open-drawing.png" alt="図面パネル右上に「PDFを開く」"><p>中央の「PDFを開く」を押します。元の図面PDFを選びます。</p>
+    <hr class="rule"><h3><span class="num">2</span>画像を固定する</h3><img class="shot strip" src="assets/capture.png" alt="カメラ見出しの右に「撮影」"><p>部品を映し、「撮影」を押します。</p><img class="shot strip" src="assets/source.png" alt="カメラの下の「ライブカメラ」「画像を開く」"><p class="tiny">画像ファイルを使うときは「画像を開く」→「撮影」です。</p></article>
   </div>
+  <div class="note ok"><b>別の社内PCからは：</b> メインPCを起動したまま、担当者から案内された社内URLを開きます。同時に操作できるのは1人です。</div>
+  <footer><span>アイコンが消えたら：アプリのフォルダー内で create_desktop_shortcut.bat を実行。</span><span>2 / 6</span></footer>
+</section>
 
-  <h2>マウス操作</h2>
-  <div class="mouse">
-    <table>
-      <caption>カメラ画面（撮影画像）</caption>
-      <tbody>
-        <tr><td>左クリック</td><td>輪郭に含める場所を指定</td></tr>
-        <tr><td>右クリック</td><td>輪郭から除く場所を指定</td></tr>
-      </tbody>
-    </table>
-    <table>
-      <caption>PDF画面</caption>
-      <tbody>
-        <tr><td>輪郭を左ドラッグ</td><td>輪郭を移動</td></tr>
-        <tr><td>輪郭を右ドラッグ</td><td>輪郭を回転</td></tr>
-        <tr><td>ホイール</td><td>表示を拡大・縮小</td></tr>
-        <tr><td>中ボタンドラッグ</td><td>表示位置を移動</td></tr>
-      </tbody>
-    </table>
+<section class="sheet" id="mask">
+  <div class="eyebrow"><span>AI自動投影 ｜ カメラ画面</span><span>撮影後</span></div>
+  <h2>③ 含める場所と、除く場所を教える</h2>
+  <p class="lead">撮影画像が止まったら、左の画像に点を打ちます。色だけでなく「＋」「−」も確認します。</p>
+  <div class="grid">
+    <figure class="card"><h3><span class="num">1</span>点を打つ</h3><img class="shot tall" src="assets/prompts.png" alt="U字部品の内側にプラス点、切り欠きの背景にマイナス点。緑は選択範囲の例。"><div class="mouse"><svg aria-hidden="true"><use href="#mouse-left"/></svg><b>左クリック（＋）</b> 部品に含める</div><div class="mouse"><svg aria-hidden="true"><use href="#mouse-right"/></svg><b>右クリック（−）</b> 背景を除く</div></figure>
+    <figure class="card"><h3><span class="num">2</span>候補を見て、確定する</h3><img class="shot tall" src="assets/accept.png" alt="セグメンテーション欄。候補の選択、マスクの見本、その下に「マスクを確定」。"><figcaption>形が違うときは点を追加します。または「候補」を切り替えます。</figcaption><div class="steps"><b>形を確認</b> → <b>マスクを確定</b></div></figure>
   </div>
-  <p class="note"><strong>確認：</strong>未確定の撮影画像や輪郭は保存されません。輪郭を確定してから保存してください。出力PDFが必要な場合は、保存後に表示される「PDFをダウンロード」を押します。倍率は実寸の自動校正ではありません。</p>
+  <div class="note"><b>撮影だけでは保存されません。</b>「マスクを確定」を押すと、編集パネルの「サンプル一覧」に追加されます。</div>
+  <footer><span>点を間違えたら：カメラ側の「操作を元に戻す」で直前の点を消します。</span><span>3 / 6</span></footer>
+</section>
+
+<section class="sheet" id="align">
+  <div class="eyebrow"><span>AI自動投影 ｜ 図面と編集パネル</span><span>確定後</span></div>
+  <h2>④ 輪郭を図面に重ねる</h2>
+  <p class="lead">「サンプル一覧」で対象を選びます。中央の図面で、色のついた輪郭線をつかみます。</p>
+  <div class="grid">
+    <figure class="card"><h3>図面上で位置と角度を変える</h3><img class="shot tall" src="assets/drawing.png" alt="黒の図面とオレンジの輪郭。線が少しずれている配置例。"><div class="mouse"><svg aria-hidden="true"><use href="#mouse-left"/></svg><b>左ドラッグ</b> 輪郭を移動</div><div class="mouse"><svg aria-hidden="true"><use href="#mouse-right"/></svg><b>右ドラッグ</b> 輪郭を回転</div></figure>
+    <figure class="card"><h3>右のパネルで見え方を整える</h3><img class="shot tall" src="assets/style.png" alt="サンプル一覧、配置、色・線種・線幅の編集欄"><figcaption>「配置」で位置と角度を数値入力できます。<br>「輪郭線の設定」で色・線種・太さを選べます。</figcaption><p class="tiny">「非表示」にした輪郭は結果PDFに出ません。</p></figure>
+  </div>
+  <div class="note"><b>表示だけ動かすとき：</b> ホイールで拡大・縮小。中ボタンドラッグで画面移動。<br>「輪郭を中央表示」は輪郭の位置を変えません。表示倍率は実寸の校正ではありません。</div>
+  <footer><span>新しいサンプルは直前のサンプルの配置を引き継ぎます。</span><span>4 / 6</span></footer>
+</section>
+
+<section class="sheet" id="save">
+  <div class="eyebrow"><span>AI自動投影 ｜ プロジェクト</span><span>保存・取り出し</span></div>
+  <h2>⑤ 保存して、必要なファイルを選ぶ</h2>
+  <p class="lead">輪郭の確定を確認します。画面上部の「保存」を押します。</p>
+  <figure class="card"><img class="shot strip" src="assets/saved.png" alt="保存後の上部。保存ボタンの横が「変更なし」。PDFとプロジェクトのダウンロードが表示されている。"><figcaption>保存後の表示例。下部のメッセージと、ダウンロードボタンの有無を確認します。</figcaption></figure>
+  <div class="grid" style="margin-top:4mm">
+    <article class="card"><div class="diagram"><svg aria-hidden="true"><use href="#file"/></svg><b>PDF ／ 結果を見る</b></div><h3>図面を配る・印刷する</h3><p><span class="key">PDFをダウンロード</span></p><p>輪郭入りのPDFを開きます。ページと線を確認します。</p></article>
+    <article class="card"><div class="diagram"><svg aria-hidden="true"><use href="#folder"/></svg><b>.hkai ／ 編集を引き継ぐ</b></div><h3>別の環境で編集を再開する</h3><p><span class="key">プロジェクトをダウンロード</span></p><p>編集用の一式を保管します。開き方は次のページです。</p></article>
+  </div>
+  <div class="note"><b>「変更なし」でもPDFの成功とは限りません。</b> 出力エラーが出たら内容を確認します。PDFボタンがなければ、結果PDFは取得できません。</div>
+  <footer><span>保存中に編集したとき：「未保存の変更あり」が残ります。もう一度「保存」を押します。</span><span>5 / 6</span></footer>
+</section>
+
+<section class="sheet" id="resume">
+  <div class="eyebrow"><span>AI自動投影 ｜ プロジェクト</span><span>再開・終了</span></div>
+  <h2>⑥ 保存した検査を開く・終了する</h2>
+  <p class="lead">同じメインPCに保存した検査と、手元のファイルでは、入り口が違います。</p>
+  <div class="grid">
+    <article class="card"><h3>A ｜ メインPCに保存した検査</h3><div class="steps"><b>読み込み</b> → <b>一覧から選択</b></div><p>名前の一部で検索できます。</p><hr class="rule"><h3>B ｜ 手元にある .hkai</h3><div class="steps"><b>プロジェクトをインポート</b></div><p>.hkai ファイルを選びます。一覧が開いたら、取り込んだ検査を選びます。</p></article>
+    <figure class="card"><h3>どちらも、最後は「読み込み」</h3><img class="shot tall" src="assets/load.png" alt="プロジェクト選択画面。ラジオボタンで選んで右下の「読み込み」を押す。"><figcaption>例の名前は練習用です。開く前にプロジェクト名を確認します。</figcaption></figure>
+  </div>
+  <div class="note ok"><b>終了の順番</b><div class="steps"><b>保存を確認</b> → <b>ブラウザーを閉じる</b> → <b>必要ならサーバーを停止</b></div>タブを閉じてもサーバーは動きます。他の人が使っていないことを確認し、メインPCで <code>stop_operator.bat</code> を実行します。</div>
+  <p class="tiny">カメラが映らない：ケーブルとドライバーを確認します。輪郭抽出できない：画面のエラーを控え、担当者にモデルの配置を確認します。</p>
+  <footer><span>次回はデスクトップの「AI自動投影」から。セットアップのやり直しは不要です。</span><span>6 / 6</span></footer>
+</section>
 </body>
 </html>

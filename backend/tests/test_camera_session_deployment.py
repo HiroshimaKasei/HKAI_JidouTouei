@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import threading
 
 import numpy as np
+import pytest
 
 from app.main import _client_allowed
 from app.services.camera_service import CameraService
@@ -75,3 +79,28 @@ def test_daily_launcher_checks_readiness_and_does_not_install() -> None:
     assert "run_server.py" in launcher
     assert "pip install" in prepare
     assert "run build" in prepare
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows Shell shortcuts")
+def test_shortcut_targets_the_daily_launcher_and_icon_after_relocation(tmp_path: Path) -> None:
+    source = Path(__file__).resolve().parents[2]
+    workstation = tmp_path / "Operator's inspection station"
+    icons = workstation / "frontend" / "public"
+    icons.mkdir(parents=True)
+    for name in ("launch_operator.bat", "create_desktop_shortcut.bat"):
+        shutil.copyfile(source / name, workstation / name)
+    shutil.copyfile(source / "frontend/public/inspection-camera.ico", icons / "inspection-camera.ico")
+    destination = tmp_path / "Shortcut folder"
+    destination.mkdir()
+
+    subprocess.run(["cmd.exe", "/d", "/c", "create_desktop_shortcut.bat", str(destination)], cwd=workstation, check=True)
+    link = destination / "AI自動投影.lnk"
+    assert link.is_file()
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command",
+         "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:CHECK_LINK); "
+         "if ($s.TargetPath -ne (Join-Path $pwd 'launch_operator.bat') -or "
+         "$s.WorkingDirectory.TrimEnd('\\') -ne $pwd.Path -or "
+         "$s.IconLocation -ne ((Join-Path $pwd 'frontend\\public\\inspection-camera.ico') + ',0')) { exit 1 }"],
+        cwd=workstation, env={**os.environ, "CHECK_LINK": str(link)}, check=True,
+    )

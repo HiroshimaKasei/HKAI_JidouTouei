@@ -6,6 +6,8 @@ const STORAGE_KEY = "hkai-language";
 
 const messages = {
   ja: {
+    project: "プロジェクト", captureHint: "「撮影」で画像を固定してから、輪郭に含める場所を指定します。",
+    openDrawingHint: "新規検査は「PDFを開く」、保存済みの検査は「読み込み」から開始します。",
     openPdf: "PDFを開く", capture: "撮影", save: "保存", load: "読み込み", camera: "カメラ", segmentation: "セグメンテーション", samples: "サンプル一覧",
     liveCamera: "ライブカメラ", openImage: "画像を開く", returnLive: "ライブプレビューに戻す",
     undo: "操作を元に戻す", resetPrompts: "プロンプトをリセット", redo: "やり直す", acceptMask: "マスクを確定", cancel: "キャンセル", candidate: "候補",
@@ -13,7 +15,7 @@ const messages = {
     applyAll: "全てに適用", restoreDefaults: "初期設定に戻す", hide: "非表示", show: "表示", delete: "削除", redoSegmentation: "セグメンテーションをやり直す", overlayScale: "倍率",
     pdfOverlay: "PDF・輪郭オーバーレイ", previous: "前へ", next: "次へ", page: "ページ", zoom: "ズーム", recenterContour: "輪郭を中央表示", noPdf: "PDFが選択されていません",
     cameraSource: "カメラソース", cameraUnavailable: "カメラの状態を取得できません", openImageMode: "画像ファイル", reconnecting: "再接続中",
-    positiveHint: "左クリック: 正のプロンプト。右クリック: 負のプロンプト。",
+    positiveHint: "左クリックで輪郭に含める場所、右クリックで除く場所を指定します。",
     pdfHint: "中ボタンドラッグ: 表示移動。ホイール: カーソル位置で拡大縮小。左ドラッグ: サンプル移動。右ドラッグ: サンプル回転。",
     ready: "準備完了", initializing: "初期化中", runningSam: "SAM推論を実行中...", segmentationUpdated: "セグメンテーションを更新しました", captureFrozen: "撮影を固定しました。SAMプロンプトを追加してください。",
     settings: "設定", sample: "サンプル", language: "言語", samReady: "準備完了", loading: "読み込み中", processing: "処理中", error: "エラー",
@@ -37,6 +39,8 @@ const messages = {
     newInspection: "新規検査を開始", loadAnother: "別のプロジェクトを読み込み",
   },
   en: {
+    project: "Project", captureHint: "Choose Capture to freeze the image, then mark the part you want to outline.",
+    openDrawingHint: "Choose Open PDF to start an inspection, or Load to resume a saved project.",
     openPdf: "Open PDF", capture: "Capture", save: "Save", load: "Load", camera: "Camera", segmentation: "Segmentation", samples: "Sample List",
     liveCamera: "Live Camera", openImage: "Open Image", returnLive: "Return to Live Preview",
     undo: "Undo", resetPrompts: "Reset Prompts", redo: "Redo", acceptMask: "Accept Mask", cancel: "Cancel", candidate: "Candidate",
@@ -44,7 +48,7 @@ const messages = {
     applyAll: "Apply to All", restoreDefaults: "Restore Defaults", hide: "Hide", show: "Show", delete: "Delete", redoSegmentation: "Redo Segmentation", overlayScale: "Overlay Scale",
     pdfOverlay: "PDF + Contour Overlay", previous: "Previous", next: "Next", page: "Page", zoom: "Zoom", recenterContour: "Recenter Contour", noPdf: "No PDF selected",
     cameraSource: "Camera source", cameraUnavailable: "Camera status unavailable", openImageMode: "OPEN IMAGE", reconnecting: "RECONNECTING",
-    positiveHint: "Left click: positive. Right click: negative.",
+    positiveHint: "Left-click to include part of the image. Right-click to exclude it.",
     pdfHint: "Middle drag: pan viewport. Wheel: zoom around cursor. Left drag sample: move. Right drag sample: rotate.",
     ready: "Ready", initializing: "Initializing", runningSam: "Running SAM inference...", segmentationUpdated: "Segmentation updated", captureFrozen: "Capture frozen. Add SAM prompts.",
     settings: "Settings", sample: "Sample", language: "Language", samReady: "Ready", loading: "Loading", processing: "Processing", error: "Error",

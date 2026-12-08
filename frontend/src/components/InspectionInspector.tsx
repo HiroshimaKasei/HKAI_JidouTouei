@@ -61,7 +61,7 @@ export function InspectionInspector({
 
   return (
     <aside className="panel inspector-panel" aria-label={translate(language, "inspector")}>
-      <div className="panel-title">{translate(language, "inspector")}</div>
+      <div className="panel-title"><h2>{translate(language, "inspector")}</h2></div>
       <div className="inspector-content">
         <div className="control-row">
           <button onClick={onUndo} disabled={!canUndo}>{translate(language, "undoEdit")}</button>
