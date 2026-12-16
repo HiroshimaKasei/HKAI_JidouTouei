@@ -9,6 +9,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.m
 
 type Props = {
   headerAction?: React.ReactNode;
+  // Shown in the empty workspace; defaults to the "Open PDF" hint.
+  emptyHint?: string;
   pdfSource: string | File | null;
   selectedPage: number;
   setSelectedPage: (v: number) => void;
@@ -96,6 +98,7 @@ export function transformedContourBounds(sample: SampleData, overlayScale: numbe
 
 export function PdfOverlayPanel({
   headerAction,
+  emptyHint,
   pdfSource,
   selectedPage,
   setSelectedPage,
@@ -478,10 +481,10 @@ export function PdfOverlayPanel({
         </div>
         {emptyWorkspace && <div className="pdf-welcome">
           <svg width="44" height="52" viewBox="0 0 44 52" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path fill="white" d="M5 2h22l12 12v35H5z" /><path d="M27 2v12h12M12 35V21h6v7h8v-7h6v14z" />
+            <path className="pdf-welcome-sheet" d="M5 2h22l12 12v35H5z" /><path d="M27 2v12h12M12 35V21h6v7h8v-7h6v14z" />
           </svg>
           <strong>{translate(language, "noPdf")}</strong>
-          <span>{translate(language, "openDrawingHint")}</span>
+          <span>{emptyHint ?? translate(language, "openDrawingHint")}</span>
         </div>}
       </div>
       {!emptyWorkspace && <div className="hint">{!pdfSource && `${translate(language, "noPdf")} · `}{translate(language, "pdfHint")}</div>}

@@ -4,7 +4,7 @@
 
 ## はじめに ｜ 日本語の操作手順書
 
-**[図でわかる操作手順書（PDF・全6ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
+**[図でわかる操作手順書（PDF・全7ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
 
 | やりたいこと | ページ |
 |---|---|
@@ -32,6 +32,7 @@ The current UI uses **Camera | PDF Overlay | Inspector** resizable panels. Langu
 - Local project save/load, `.hkai` archive import and downloads for saved archives and generated PDFs; source PDF, PNG captures/masks and DXF.
 - Undo/redo for sample editing and numeric placement in display pixels. Hidden samples remain editable but are omitted from PDF output; their contour DXF is retained.
 - Single active operator lease; LAN allowlist; one-click Windows daily launch.
+- Settings dialog, changeable only on the main PC: drawing folder with search by part number, copy-to folder for saved results, SAM model and compute device. Both folders can be Google Drive for desktop folders; that program does the syncing, not this app.
 
 ### Not available yet
 
@@ -41,7 +42,7 @@ Google Drive OAuth, Shared Drive browsing/synchronization, administrator authent
 
 - Main machine: **Windows 11**, Python **3.11 recommended**, Node.js **20+** for building.
 - Imaging Source **DFK 33UX178** camera and matching ImagingControl4 driver/SDK for camera work. Tests without hardware cannot verify USB acquisition.
-- SAM ViT-B checkpoint: `models/sam_vit_b_01ec64.pth` (not committed).
+- SAM ViT-B checkpoint: `models/sam_vit_b_01ec64.pth` (not committed). Other models appear in Settings and become selectable once their checkpoint is in `models/`: SAM ViT-L `sam_vit_l_0b3195.pth`, ViT-H `sam_vit_h_4b8939.pth`, and SAM 2.1 `sam2.1_hiera_tiny.pt` / `_small.pt` / `_base_plus.pt` / `_large.pt`. SAM 2.1 also needs Meta's `sam2` package, which is optional and not in `requirements.txt`: with Git installed, set `SAM2_BUILD_CUDA=0` and run `.venv\Scripts\python.exe -m pip install "git+https://github.com/facebookresearch/sam2.git"` (the PyPI package named `sam2` is a third-party copy). Checkpoints come from `https://dl.fbaipublicfiles.com/segment_anything_2/092824/<file>`. Only SAM 2.1 Tiny on CPU has been run, on the development PC with synthetic images. SAM 3 is not supported: it needs Python 3.12+, a CUDA GPU and gated checkpoints.
 - Torch 2.9 dependency and a suitable CUDA build/driver for the GPU; if unavailable, `SAM_DEVICE=auto` falls back to CPU. Do not assume a CPU installation has GPU acceleration.
 
 ## First-time Windows installation
@@ -114,7 +115,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full sequence, saved 
 
 | Variable | Meaning |
 |---|---|
-| `SAM_DEVICE` | `auto` (default), `cpu`, or `cuda` |
+| `SAM_DEVICE` | `auto` (default), `cpu`, or `cuda`. Used until the compute device is saved once in Settings; after that `data/settings.json` decides |
 | `HKAI_HOST` | Production listen address; default `0.0.0.0` |
 | `HKAI_PORT` | Production port; default `8000` |
 | `HKAI_TRUSTED_LAN_CIDRS` | Allowed client IP networks; defaults include RFC1918 ranges and loopback — restrict to real company subnets |

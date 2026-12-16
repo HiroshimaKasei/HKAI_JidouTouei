@@ -5,10 +5,12 @@ import {
   acceptMask,
   capture,
   clearTestImage,
+  drawingFileUrl,
   fetchFileAsFile,
   fileToHex,
   getCameraStatus,
   getHealth,
+  getSettings,
   importProject,
   loadProject,
   prepareEmbedding,
@@ -19,13 +21,18 @@ import {
   resolvePdfUrl,
   saveProject,
   uploadTestImage,
+  type DrawingEntry,
+  type SettingsInfo,
 } from "./api";
 import { CameraPanel } from "./components/CameraPanel";
+import { DrawingPicker } from "./components/DrawingPicker";
 import { InspectionInspector } from "./components/InspectionInspector";
 import { PdfOverlayPanel, sampleColor } from "./components/PdfOverlayPanel";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { SegmentationControls } from "./components/SegmentationControls";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { translateStatus, useLocale } from "./i18n";
+import { useTheme } from "./theme";
 import type { CameraStatus, PromptPoint, SampleData, SampleStyle } from "./types/models";
 
 const DEFAULT_SAMPLE_STYLE: SampleStyle = { color: "#ff5500", lineType: "solid", widthMm: 0.35 };
@@ -86,10 +93,15 @@ function makeProjectId(): string {
 
 export function App() {
   const { language, setLanguage, t } = useLocale();
+  const { theme, setTheme } = useTheme();
   const [statusText, setStatusText] = useState("Initializing");
   const [cameraStatus, setCameraStatus] = useState<CameraStatus | null>(null);
   const [gpuStatus, setGpuStatus] = useState<string>("SAM: Checking");
   const [samDevice, setSamDevice] = useState<"cpu" | "cuda">("cpu");
+  const [samModelLabel, setSamModelLabel] = useState("");
+  const [appSettings, setAppSettings] = useState<SettingsInfo | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [drawingPickerOpen, setDrawingPickerOpen] = useState(false);
 
   const [pdfSource, setPdfSource] = useState<string | File | null>(null);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -285,50 +297,59 @@ export function App() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  function applySamHealth(health: unknown) {
+    const sam = (health as {
+      sam?: {
+        active_device?: string;
+        state?: string;
+        model_loaded?: boolean;
+        error?: string;
+        device_name?: string;
+        capability?: string;
+        model_label?: string;
+      };
+      gpu?: {
+        active_device?: string;
+        state?: string;
+        model_loaded?: boolean;
+        error?: string;
+        device_name?: string;
+        capability?: string;
+      };
+    }).sam ?? (health as { gpu?: { active_device?: string; state?: string; model_loaded?: boolean; error?: string; device_name?: string; capability?: string; model_label?: string } }).gpu;
+    if (sam) {
+      setSamModelLabel(sam.model_label ?? "");
+      setSamDevice(sam.active_device === "cuda" ? "cuda" : "cpu");
+      const device = sam.active_device === "cuda" ? "GPU" : "CPU";
+      const state = sam.state ?? "idle";
+      if (sam.error) {
+        setGpuStatus(`SAM: ${device} Error (${sam.error})`);
+      } else if (state === "loading") {
+        setGpuStatus(`SAM: ${device} Loading`);
+      } else if (state === "processing") {
+        setGpuStatus(`SAM: ${device} Processing`);
+      } else if (sam.model_loaded) {
+        if (sam.active_device === "cuda") {
+          const cap = sam.capability ? ` sm_${sam.capability.replace(".", "")}` : "";
+          setGpuStatus(`SAM: GPU Ready (${sam.device_name ?? "CUDA"}${cap})`);
+        } else {
+          setGpuStatus("SAM: CPU Ready");
+        }
+      } else {
+        setGpuStatus(`SAM: ${device} Idle`);
+      }
+    }
+  }
+
   useEffect(() => {
+    // Settings are optional for the main workflow: without them the app keeps
+    // the plain "Open PDF" upload.
+    void getSettings().then(setAppSettings).catch(() => undefined);
     (async () => {
       try {
         const [health, cam] = await Promise.all([getHealth(), getCameraStatus()]);
         setCameraStatus(cam);
-        const sam = (health as {
-          sam?: {
-            active_device?: string;
-            state?: string;
-            model_loaded?: boolean;
-            error?: string;
-            device_name?: string;
-            capability?: string;
-          };
-          gpu?: {
-            active_device?: string;
-            state?: string;
-            model_loaded?: boolean;
-            error?: string;
-            device_name?: string;
-            capability?: string;
-          };
-        }).sam ?? (health as { gpu?: { active_device?: string; state?: string; model_loaded?: boolean; error?: string; device_name?: string; capability?: string } }).gpu;
-        if (sam) {
-          setSamDevice(sam.active_device === "cuda" ? "cuda" : "cpu");
-          const device = sam.active_device === "cuda" ? "GPU" : "CPU";
-          const state = sam.state ?? "idle";
-          if (sam.error) {
-            setGpuStatus(`SAM: ${device} Error (${sam.error})`);
-          } else if (state === "loading") {
-            setGpuStatus(`SAM: ${device} Loading`);
-          } else if (state === "processing") {
-            setGpuStatus(`SAM: ${device} Processing`);
-          } else if (sam.model_loaded) {
-            if (sam.active_device === "cuda") {
-              const cap = sam.capability ? ` sm_${sam.capability.replace(".", "")}` : "";
-              setGpuStatus(`SAM: GPU Ready (${sam.device_name ?? "CUDA"}${cap})`);
-            } else {
-              setGpuStatus("SAM: CPU Ready");
-            }
-          } else {
-            setGpuStatus(`SAM: ${device} Idle`);
-          }
-        }
+        applySamHealth(health);
         setStatusText((current) => current === "Initializing" ? "Ready" : current);
       } catch (err) {
         setStatusText((current) => current === "Initializing" ? `Startup error: ${(err as Error).message}` : current);
@@ -470,10 +491,24 @@ export function App() {
     if (!file) {
       return;
     }
-    if (!confirmDiscardIfDirty("newInspection")) {
-      ev.currentTarget.value = "";
-      return;
+    if (confirmDiscardIfDirty("newInspection")) {
+      startInspection(file);
     }
+    ev.currentTarget.value = "";
+  }
+
+  // A drawing picked from the folder on the main PC starts a new inspection
+  // exactly like an uploaded PDF: the file itself is saved as source.pdf.
+  async function onOpenDrawing(drawing: DrawingEntry): Promise<boolean> {
+    if (saveInFlightRef.current || !confirmDiscardIfDirty("newInspection")) {
+      return false;
+    }
+    const fetched = await fetchFileAsFile(drawingFileUrl(drawing.path), drawing.file_name);
+    startInspection(new File([fetched], drawing.file_name, { type: "application/pdf" }));
+    return true;
+  }
+
+  function startInspection(file: File) {
     projectIdRef.current = makeProjectId();
     usedSampleIdsRef.current = new Set();
     clearHistory();
@@ -489,7 +524,16 @@ export function App() {
     setPdfFile(file);
     setPdfSource(file);
     setSelectedPage(1);
-    ev.currentTarget.value = "";
+  }
+
+  function onSettingsSaved(info: SettingsInfo) {
+    setAppSettings(info);
+    if (info.sam_changed) {
+      // Embeddings from the previous model are gone on the server.
+      resetActiveSegmentation();
+      void getHealth().then(applySamHealth).catch(() => undefined);
+    }
+    setStatusText("Settings saved");
   }
 
   async function onCapture() {
@@ -732,12 +776,16 @@ export function App() {
         markClean();
         setArtifacts({ pdf: result?.result_pdf_url ?? "", archive: result?.archive_url ?? "" });
       }
+      const exportCopy = result?.artifacts?.export_copy;
       if (result?.export_error) {
         setSaveError(`${t("saveExportWarning")}: ${result.export_error}`);
       } else if (result?.artifacts?.result_pdf.status === "missing") {
         setSaveError(t("savedWithoutPdf"));
+      } else if (exportCopy && (exportCopy.status === "failed" || exportCopy.status === "partial")) {
+        setSaveError(`${t("exportCopyFailed")}: ${exportCopy.failed.join(", ")}${exportCopy.error ? ` (${exportCopy.error})` : ""}`);
       }
-      setStatusText(current ? `Project saved: ${projectId}` : t("olderRevisionSaved"));
+      const copied = exportCopy?.status === "copied" ? " (copied to the copy-to folder)" : "";
+      setStatusText(current ? `Project saved: ${projectId}${copied}` : t("olderRevisionSaved"));
     } catch (err) {
       setSaveError(`${t("saveFailed")}: ${(err as Error).message}`);
       setStatusText(t("saveFailed"));
@@ -830,6 +878,10 @@ export function App() {
   }, [maskPreviewHex]);
   const renderedPanelWidths = useMemo(() => clampPanelWidths(panelWidths.camera, panelWidths.pdf), [panelWidths, viewportWidth]);
   const compactLayout = viewportWidth <= COMPACT_WIDTH;
+  const drawingSelection = appSettings?.settings.drawing_selection ?? "upload";
+  const folderPickEnabled = Boolean(appSettings?.folders.drawings.configured) && drawingSelection !== "upload";
+  const uploadEnabled = !folderPickEnabled || drawingSelection !== "folder";
+  const hasActiveSegmentation = Boolean(captureId || frozenImageHex || prompts.length || isPredicting || segReady);
   const operationalError = /^(Startup error:|SAM error:|Capture error:|Accept error:|Redo setup failed:)/.test(statusText)
     ? translateStatus(language, statusText) : "";
 
@@ -853,11 +905,34 @@ export function App() {
         </div>
         <div className="workspace-actions">
           <button onClick={resetLayout}>{t("resetLayout")}</button>
+          <button className="settings-button" onClick={() => setSettingsOpen(true)}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" /><circle cx="10" cy="4.5" r="1.8" /><circle cx="6" cy="11.5" r="1.8" />
+            </svg>
+            {t("settings")}
+          </button>
           {compactLayout ? <button ref={inspectorToggleRef} className="inspector-toggle" aria-expanded={inspectorOpen} aria-controls="inspector-drawer" onClick={() => setInspectorOpen((open) => !open)}>{t(inspectorOpen ? "hideInspector" : "showInspector")}</button> : null}
-          <div className="language-switch" role="group" aria-label={t("language")}>
-            <button lang="ja" aria-pressed={language === "ja"} onClick={() => setLanguage("ja")}>日本語</button>
-            <button lang="en" aria-pressed={language === "en"} onClick={() => setLanguage("en")}>English</button>
+          <div className="segmented-switch theme-switch" role="group" aria-label={t("theme")}>
+            <button aria-pressed={theme === "light"} onClick={() => setTheme("light")}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="3" /><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" />
+              </svg>
+              {t("lightTheme")}
+            </button>
+            <button aria-pressed={theme === "dark"} onClick={() => setTheme("dark")}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+                <path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z" />
+              </svg>
+              {t("darkTheme")}
+            </button>
           </div>
+          {/* One button: it names the language it switches to, in that language. */}
+          <button className="language-toggle" lang={language === "ja" ? "en" : "ja"} title={t("language")} onClick={() => setLanguage(language === "ja" ? "en" : "ja")}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" /><path d="M1.7 8h12.6M8 1.7c-3.4 3.6-3.4 9 0 12.6M8 1.7c3.4 3.6 3.4 9 0 12.6" />
+            </svg>
+            {language === "ja" ? "English" : "日本語"}
+          </button>
         </div>
       </header>
       {saveError || operationalError ? <div className="operation-error" role="alert"><span>{saveError || operationalError}</span><button onClick={() => { setSaveError(""); if (operationalError) setStatusText("Ready"); }}>{t("dismiss")}</button></div> : null}
@@ -891,7 +966,11 @@ export function App() {
 
         <section className="pdf-pane">
           <PdfOverlayPanel
-            headerAction={<label className="action-btn">{t("openPdf")}<input type="file" accept="application/pdf" onChange={onOpenPdf} disabled={isSaving} /></label>}
+            headerAction={<div className="pdf-open-actions">
+              {folderPickEnabled ? <button className={uploadEnabled ? undefined : "primary-action"} onClick={() => setDrawingPickerOpen(true)} disabled={isSaving}>{t("chooseDrawing")}</button> : null}
+              {uploadEnabled ? <label className="action-btn">{t("openPdf")}<input type="file" accept="application/pdf" onChange={onOpenPdf} disabled={isSaving} /></label> : null}
+            </div>}
+            emptyHint={!folderPickEnabled ? undefined : t(uploadEnabled ? "chooseOrOpenHint" : "chooseDrawingHint")}
             pdfSource={pdfSource}
             selectedPage={selectedPage}
             setSelectedPage={(page) => { if (page !== selectedPage) { setSelectedPage(page); markDirty(); } }}
@@ -920,9 +999,11 @@ export function App() {
       </main>
       <footer className="status-bar">
         <span aria-live="polite">{translateStatus(language, statusText)}</span>
-        <span>{translateStatus(language, gpuStatus)}</span>
+        <span>{translateStatus(language, gpuStatus)}{samModelLabel ? ` · ${samModelLabel}` : ""}</span>
       </footer>
       {projectPickerOpen ? <ProjectPicker language={language} onClose={() => setProjectPickerOpen(false)} onLoad={onLoadProject} /> : null}
+      {drawingPickerOpen ? <DrawingPicker language={language} onClose={() => setDrawingPickerOpen(false)} onOpen={onOpenDrawing} /> : null}
+      {settingsOpen ? <SettingsDialog language={language} hasActiveSegmentation={hasActiveSegmentation} onClose={() => setSettingsOpen(false)} onSaved={onSettingsSaved} /> : null}
     </div>
   );
 }

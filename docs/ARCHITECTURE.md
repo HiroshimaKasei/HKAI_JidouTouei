@@ -88,11 +88,17 @@ data/projects/<project_id>/
     contour.dxf                DXF from mask contour extraction
 ```
 
+`data/settings.json` (not part of any project, never committed) holds workstation settings: `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`. A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save from the settings dialog. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
+
 File naming is based on the saved `files` references; don't assume every filename above is fixed for older projects. `project.json` stores `schema_version` (default 2 for new saves), selected page, overlay scale, sample page, raw contour geometry and style. `backend/app/routers/project.py:_normalize_payload` supplies compatibility defaults.
 
 The archive is created by `ProjectService.create_archive`, and imported through `ProjectService.import_archive`. It checks member count/uncompressed size, paths, required metadata and SHA-256 checksums, then installs into a new project directory. The UI can upload `.hkai` and browse local projects; an existing project ID is not overwritten.
 
 Save stages files and artifacts before replacing the project directory; interrupted replacements can recover a prior backup. Deleted/replaced sample assets are retained locally for session undo but excluded from the active archive. Save results include `export_error`, artifact statuses and URLs; only returned artifacts get download links. Local save does not guarantee a generated PDF.
+
+After the staged save is committed, `_copy_to_export_folder` copies `result.pdf` as `<project_id>.pdf` and/or `<project_id>.hkai` into the configured copy-to folder (temp file, then replace). The outcome is returned as `artifacts.export_copy` (`disabled`/`copied`/`partial`/`failed`). It never changes the local save result. The folder may be synced by Google Drive for desktop; the application does not talk to Google and reports only that a copy was made.
+
+A drawing chosen from the drawing folder is fetched by the browser and submitted as `source_pdf` exactly like an uploaded file, so `source.pdf` is still a snapshot inside the project.
 
 Project edits increment a client revision; an immutable snapshot is submitted once per save. A successful response clears the dirty flag only if no newer revision exists. Capture, prompts and unfinished segmentation are temporary workspace state and are not serialized; accepted samples are persisted. Undo history is session-local.
 
@@ -121,15 +127,24 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 | `GET /api/project/{project_id}/result.pdf` | Derived vector PDF |
 | `GET /api/project/{project_id}/{project_id}.hkai` | Editable archive |
 | `GET /api/project/{project_id}/samples/{sample_id}/{name}` | Capture/mask/contour/DXF |
+| `GET /api/settings` | Settings view. Main PC (loopback): everything. LAN clients: no folder paths, network or storage details |
+| `POST /api/settings` | Validate and save settings, apply SAM model/device. Main PC only, operator lock required; field errors as `{field, code}` |
+| `GET /api/settings/folders?path=` | Sub-folder listing for the folder chooser. Main PC only |
+| `GET /api/drawings?query=` | PDFs under the drawing folder matched by relative path (NFKC, case-insensitive); capped, with `truncated` |
+| `GET /api/drawings/file?path=` | One listed PDF by relative path; rejects absolute paths, `..`, backslashes and non-PDFs |
 
 ## 7. State and responsibilities
 
-- `App.tsx`: inspection and UI workflow, localization hook, selected sample and project, layout widths/localStorage. Do not let the inspector keep a divergent sample copy.
+- `App.tsx`: inspection and UI workflow, localization hook, selected sample and project, layout widths/localStorage. The light/dark theme (`theme.ts`) is a browser-local display preference, never project state. Do not let the inspector keep a divergent sample copy.
 - `CameraPanel.tsx`: renders prompt and mask overlays; never owns the canonical SAM data.
 - `PdfOverlayPanel.tsx`: renders PDF and uses `onUpdateSample` for actual sample translation/rotation; viewport pan/zoom should remain UI-only.
 - `SegmentationControls.tsx`: camera-side SAM controls, driven by `App.tsx` state.
 - `InspectionInspector.tsx`: presentational sample and style controls, driven through typed callbacks; it becomes a drawer on compact screens.
 - `ProjectPicker.tsx`: accessible local project selection using the existing list/load APIs.
+- `DrawingPicker.tsx`: server-side search of the drawing folder by part number / file name; opening a drawing starts a new inspection through the same path as Open PDF.
+- `SettingsDialog.tsx`: loads the settings view on open; editable only when the server says so. It owns no workflow state: `App.tsx` keeps the last settings view and decides which open-drawing controls to show.
+- `SettingsService`: validation and atomic persistence of `data/settings.json`. `sam_models.py`: the list of selectable models and whether each has its package and checkpoint.
+- `SamService.configure`: switching model or device drops the loaded model and every cached embedding (they are model-specific) but keeps registered capture images; the UI discards its active capture after such a change.
 - Backend Pydantic models and TS types must be updated together on schema changes; verify legacy normalization.
 - `PdfExportService`: derived document; should never overwrite `source.pdf`.
 - `ProjectService`: local project persistence and `.hkai` packaging; this remains authoritative until cloud sync is fully implemented.
@@ -147,7 +162,7 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 
 ## 9. Future feature boundaries
 
-Google Workspace OAuth/Shared Drive support, persistent sync queue, per-user authentication, and PDF-native coordinate migration are **planned** but not present in this snapshot. Do not fabricate endpoints or test results for them. Preserve local-first project behavior when adding those features.
+The settings dialog's drawing and copy-to folders are plain folders on the main PC; using a Google Drive for desktop folder there is not Drive integration. Google Workspace OAuth/Shared Drive support, persistent sync queue, per-user authentication, and PDF-native coordinate migration are **planned** but not present in this snapshot. Do not fabricate endpoints or test results for them. Preserve local-first project behavior when adding those features.
 
 ### Access-control design boundary
 

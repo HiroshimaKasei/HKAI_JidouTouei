@@ -277,6 +277,8 @@ type ProjectSaveResult = {
     project: { status: string; error: string };
     result_pdf: { status: string; error: string };
     archive: { status: string; error: string };
+    // Copy into the folder chosen in settings; "copied" never means uploaded to Drive.
+    export_copy?: { status: "disabled" | "copied" | "partial" | "failed"; files: string[]; failed: string[]; error: string };
   };
 };
 
@@ -424,4 +426,126 @@ export function resolvePdfUrl(path: string): string {
 
 export function resolveApiPath(path: string): string {
   return apiUrl(path.startsWith("/") ? path : `/${path}`);
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function apiError(res: Response): Promise<ApiError> {
+  const text = await res.text();
+  try {
+    const detail = (JSON.parse(text) as { detail?: unknown }).detail;
+    if (typeof detail === "string") return new ApiError(res.status, detail);
+  } catch {
+    // Not JSON: fall through to the raw text.
+  }
+  return new ApiError(res.status, text);
+}
+
+export type DrawingSelection = "both" | "folder" | "upload";
+export type SamDevice = "auto" | "cpu" | "cuda";
+
+export type SettingsValues = {
+  drawings_dir: string;
+  export_dir: string;
+  export_result_pdf: boolean;
+  export_archive: boolean;
+  drawing_selection: DrawingSelection;
+  sam_model: string;
+  sam_device: SamDevice;
+};
+
+export type FolderState = { configured: boolean; ok: boolean; code: string };
+
+export type SamModelInfo = {
+  id: string;
+  family: "sam1" | "sam2" | "sam3";
+  label: string;
+  checkpoint: string;
+  package: string;
+  params_m: number;
+  status: "ready" | "missing_package" | "missing_checkpoint" | "unsupported";
+};
+
+// On LAN PCs `editable` is false, folder paths are blank and network/storage are null.
+export type SettingsInfo = {
+  editable: boolean;
+  settings: SettingsValues;
+  folders: { drawings: FolderState; export: FolderState };
+  sam: { models: SamModelInfo[]; cuda_available: boolean; active_device: string; error: string };
+  network: { port: number; lan_addresses: string[]; trusted_cidrs: string[]; operator_lock_seconds: number } | null;
+  storage: { projects_dir: string; models_dir: string } | null;
+  load_error: string;
+  sam_changed?: boolean;
+};
+
+export type SettingsFieldError = { field: string; code: string };
+
+export class SettingsValidationError extends Error {
+  errors: SettingsFieldError[];
+  constructor(errors: SettingsFieldError[]) {
+    super("Invalid settings");
+    this.errors = errors;
+  }
+}
+
+export async function getSettings(): Promise<SettingsInfo> {
+  const res = await fetch(apiUrl("/api/settings"));
+  if (!res.ok) {
+    throw await apiError(res);
+  }
+  return res.json();
+}
+
+export async function saveSettings(values: SettingsValues): Promise<SettingsInfo> {
+  const res = await operatorPost("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  if (res.status === 400) {
+    const body = (await res.json().catch(() => null)) as { detail?: { errors?: SettingsFieldError[] } } | null;
+    if (body?.detail?.errors) {
+      throw new SettingsValidationError(body.detail.errors);
+    }
+    throw new ApiError(400, "Invalid settings");
+  }
+  if (!res.ok) {
+    throw await apiError(res);
+  }
+  return res.json();
+}
+
+export type FolderListing = {
+  path: string;
+  parent: string | null;
+  folders: Array<{ name: string; path: string }>;
+  truncated: boolean;
+};
+
+export async function browseFolders(path: string): Promise<FolderListing> {
+  const res = await fetch(apiUrl(`/api/settings/folders?path=${encodeURIComponent(path)}`));
+  if (!res.ok) {
+    throw await apiError(res);
+  }
+  return res.json();
+}
+
+export type DrawingEntry = { path: string; name: string; file_name: string; folder: string; size: number; modified: string };
+
+export async function listDrawings(query: string): Promise<{ drawings: DrawingEntry[]; truncated: boolean }> {
+  const res = await fetch(apiUrl(`/api/drawings?query=${encodeURIComponent(query)}`));
+  if (!res.ok) {
+    throw await apiError(res);
+  }
+  return res.json();
+}
+
+export function drawingFileUrl(path: string): string {
+  return apiUrl(`/api/drawings/file?path=${encodeURIComponent(path)}`);
 }

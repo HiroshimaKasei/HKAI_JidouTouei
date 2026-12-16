@@ -6,8 +6,8 @@ import { translate, translateStatus, translationKeys } from "./i18n";
 import type { PromptPoint, SampleData } from "./types/models";
 
 vi.mock("./components/PdfOverlayPanel", () => ({
-  PdfOverlayPanel: ({ headerAction, selectedSampleId, onUpdateSample }: { headerAction: React.ReactNode; selectedSampleId: string | null; onUpdateSample: (id: string, patch: Partial<SampleData["transform"]>) => void }) => (
-    <div data-testid="pdf-overlay">
+  PdfOverlayPanel: ({ headerAction, emptyHint, selectedSampleId, onUpdateSample }: { headerAction: React.ReactNode; emptyHint?: string; selectedSampleId: string | null; onUpdateSample: (id: string, patch: Partial<SampleData["transform"]>) => void }) => (
+    <div data-testid="pdf-overlay" data-empty-hint={emptyHint ?? ""}>
       {headerAction}
       {selectedSampleId ? <button onClick={() => onUpdateSample(selectedSampleId, { tx: 123, ty: 456, rotationDeg: 37 })}>Move selected sample</button> : null}
     </div>
@@ -92,8 +92,38 @@ const apiMock = vi.hoisted(() => {
     }),
     resolveApiPath: vi.fn((u: string) => u),
     resolvePdfUrl: vi.fn((u: string) => u),
+    getSettings: vi.fn(),
+    saveSettings: vi.fn(),
+    browseFolders: vi.fn(),
+    listDrawings: vi.fn(),
+    drawingFileUrl: vi.fn((path: string) => `/api/drawings/file?path=${encodeURIComponent(path)}`),
+    ApiError: class ApiError extends Error { status = 0; },
+    SettingsValidationError: class SettingsValidationError extends Error { errors = []; },
   };
 });
+
+function settingsInfo(overrides: { editable?: boolean; drawingsConfigured?: boolean; selection?: "both" | "folder" | "upload" } = {}) {
+  const configured = overrides.drawingsConfigured ?? false;
+  return {
+    editable: overrides.editable ?? true,
+    settings: {
+      drawings_dir: configured ? "D:\\drawings" : "", export_dir: "", export_result_pdf: true, export_archive: true,
+      drawing_selection: overrides.selection ?? "both", sam_model: "sam_vit_b", sam_device: "auto",
+    },
+    folders: { drawings: { configured, ok: configured, code: "" }, export: { configured: false, ok: false, code: "" } },
+    sam: {
+      models: [
+        { id: "sam_vit_b", family: "sam1", label: "SAM ViT-B", checkpoint: "sam_vit_b_01ec64.pth", package: "segment_anything", params_m: 91, status: "ready" },
+        { id: "sam2.1_hiera_tiny", family: "sam2", label: "SAM 2.1 Tiny", checkpoint: "sam2.1_hiera_tiny.pt", package: "sam2", params_m: 38.9, status: "ready" },
+      ],
+      cuda_available: false, active_device: "cpu", error: "",
+    },
+    network: { port: 8000, lan_addresses: ["192.168.10.5"], trusted_cidrs: ["192.168.0.0/16"], operator_lock_seconds: 300 },
+    storage: { projects_dir: "C:\\app\\data\\projects", models_dir: "C:\\app\\models" },
+    load_error: "",
+  };
+}
+apiMock.getSettings.mockResolvedValue(settingsInfo());
 
 vi.mock("./api", () => apiMock);
 
@@ -485,9 +515,150 @@ describe("App reliability regression", () => {
   });
 });
 
+describe("settings and drawing folder", () => {
+  beforeEach(() => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1920 });
+    window.localStorage.clear();
+    window.localStorage.setItem("hkai-language", "en");
+    vi.clearAllMocks();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    apiMock.getHealth.mockResolvedValue({ sam: { active_device: "cpu", model_loaded: true, model_label: "SAM ViT-B" } });
+    apiMock.getSettings.mockResolvedValue(settingsInfo());
+    apiMock.saveProject.mockResolvedValue({});
+    apiMock.listDrawings.mockResolvedValue({
+      drawings: [{ path: "2026/HK-1001.pdf", name: "HK-1001", file_name: "HK-1001.pdf", folder: "2026", size: 10, modified: "2026-12-01T00:00:00+00:00" }],
+      truncated: false,
+    });
+    apiMock.fetchFileAsFile.mockResolvedValue(new File(["%PDF-1.4"], "HK-1001.pdf"));
+  });
+
+  it("keeps the plain upload when no drawing folder is configured", async () => {
+    render(<App />);
+    await waitFor(() => expect(apiMock.getSettings).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Choose Drawing" })).not.toBeInTheDocument();
+    expect(document.querySelector('input[type="file"][accept="application/pdf"]')).toBeInTheDocument();
+    expect(await screen.findByText(/SAM: CPU Ready · SAM ViT-B/)).toBeInTheDocument();
+  });
+
+  it("still offers the upload if settings cannot be read", async () => {
+    apiMock.getSettings.mockRejectedValue(new Error("offline"));
+    render(<App />);
+    await waitFor(() => expect(apiMock.getSettings).toHaveBeenCalled());
+    expect(document.querySelector('input[type="file"][accept="application/pdf"]')).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("opens a drawing from the folder as a new inspection and saves it as the source PDF", async () => {
+    apiMock.getSettings.mockResolvedValue(settingsInfo({ drawingsConfigured: true, selection: "both" }));
+    render(<App />);
+    const chooseDrawing = await screen.findByRole("button", { name: "Choose Drawing" });
+    expect(screen.getByTestId("pdf-overlay")).toHaveAttribute("data-empty-hint", expect.stringContaining("Choose Drawing or Open PDF"));
+    fireEvent.click(chooseDrawing);
+    expect(document.querySelector('input[type="file"][accept="application/pdf"]')).toBeInTheDocument();
+
+    const dialog = await screen.findByRole("dialog", { name: "Select a drawing" });
+    fireEvent.click(await screen.findByRole("radio", { name: "HK-1001" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(apiMock.fetchFileAsFile).toHaveBeenCalledWith("/api/drawings/file?path=2026%2FHK-1001.pdf", "HK-1001.pdf");
+    expect(screen.getByText("Loaded PDF: HK-1001.pdf (new inspection)")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(apiMock.saveProject).toHaveBeenCalledTimes(1));
+    const sourcePdf = apiMock.saveProject.mock.calls[0][2] as File;
+    expect(sourcePdf.name).toBe("HK-1001.pdf");
+    expect(sourcePdf.type).toBe("application/pdf");
+  });
+
+  it("hides the upload in folder-only mode and keeps the work when the discard prompt is declined", async () => {
+    apiMock.getSettings.mockResolvedValue(settingsInfo({ drawingsConfigured: true, selection: "folder" }));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose Drawing" }));
+    expect(document.querySelector('input[type="file"][accept="application/pdf"]')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("radio", { name: "HK-1001" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(screen.getByText("Loaded PDF: HK-1001.pdf (new inspection)")).toBeInTheDocument());
+
+    vi.mocked(window.confirm).mockReturnValue(false);
+    apiMock.fetchFileAsFile.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Choose Drawing" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "HK-1001" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(window.confirm).toHaveBeenCalled());
+    expect(apiMock.fetchFileAsFile).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Select a drawing" })).toBeInTheDocument();
+  });
+
+  it("ignores the folder setting when the mode is upload only", async () => {
+    apiMock.getSettings.mockResolvedValue(settingsInfo({ drawingsConfigured: true, selection: "upload" }));
+    render(<App />);
+    await waitFor(() => expect(apiMock.getSettings).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Choose Drawing" })).not.toBeInTheDocument();
+    expect(document.querySelector('input[type="file"][accept="application/pdf"]')).toBeInTheDocument();
+  });
+
+  it("reports a failed copy to the copy-to folder without calling the save a failure", async () => {
+    apiMock.saveProject.mockResolvedValue({
+      ok: true, result_pdf_url: "/r.pdf", archive_url: "/a.hkai",
+      artifacts: {
+        project: { status: "saved", error: "" }, result_pdf: { status: "ready", error: "" }, archive: { status: "ready", error: "" },
+        export_copy: { status: "failed", files: [], failed: ["p.pdf", "p.hkai"], error: "The export folder is not available" },
+      },
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Saved on the main PC, but copying to the copy-to folder failed: p.pdf, p.hkai");
+    expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
+    expect(screen.getByText(/^Project saved: project_\d+_\w+$/)).toBeInTheDocument();
+  });
+
+  it("says when the results were copied, in both languages", async () => {
+    apiMock.saveProject.mockResolvedValue({
+      ok: true,
+      artifacts: {
+        project: { status: "saved", error: "" }, result_pdf: { status: "ready", error: "" }, archive: { status: "ready", error: "" },
+        export_copy: { status: "copied", files: ["p.pdf"], failed: [], error: "" },
+      },
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/^Project saved: .* \(copied to the copy-to folder\)$/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "日本語" }));
+    expect(screen.getByText(/^プロジェクトを保存しました: .*（コピー先フォルダへコピー済み）$/)).toBeInTheDocument();
+  });
+
+  it("applies saved settings and drops the active capture when the SAM model changed", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Capture" }));
+    await waitFor(() => expect(apiMock.prepareEmbedding).toHaveBeenCalled());
+    expect(await screen.findByText("Temporary capture and segmentation are not saved in the project")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    fireEvent.click(await screen.findByRole("radio", { name: "SAM 2.1 Tiny" }));
+    apiMock.saveSettings.mockResolvedValue({ ...settingsInfo({ drawingsConfigured: true }), sam_changed: true });
+    apiMock.getHealth.mockResolvedValue({ sam: { active_device: "cpu", model_loaded: false, model_label: "SAM 2.1 Tiny" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("discards the capture"));
+    expect(apiMock.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ sam_model: "sam2.1_hiera_tiny" }));
+    expect(screen.queryByText("Temporary capture and segmentation are not saved in the project")).not.toBeInTheDocument();
+    expect(await screen.findByText(/SAM: CPU Idle · SAM 2.1 Tiny/)).toBeInTheDocument();
+    expect(screen.getByText("Settings saved")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose Drawing" })).toBeInTheDocument();
+    expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
+  });
+});
+
 describe("localization", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    apiMock.getSettings.mockResolvedValue(settingsInfo());
   });
 
   it("defaults to Japanese, switches to English, and persists the selection", async () => {
@@ -502,6 +673,26 @@ describe("localization", () => {
     expect(window.localStorage.getItem("hkai-language")).toBe("en");
   });
 
+  it("uses one language button that names the other language and toggles back", () => {
+    render(<App />);
+
+    expect(screen.queryByRole("button", { name: "日本語" })).not.toBeInTheDocument();
+    const toEnglish = screen.getByRole("button", { name: "English" });
+    expect(toEnglish).toHaveAttribute("lang", "en");
+    expect(toEnglish).toHaveAttribute("title", "言語");
+
+    fireEvent.click(toEnglish);
+    expect(screen.queryByRole("button", { name: "English" })).not.toBeInTheDocument();
+    const toJapanese = screen.getByRole("button", { name: "日本語" });
+    expect(toJapanese).toHaveAttribute("lang", "ja");
+    expect(toJapanese).toHaveAttribute("title", "Language");
+
+    fireEvent.click(toJapanese);
+    expect(screen.getByRole("button", { name: "撮影" })).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe("ja");
+    expect(window.localStorage.getItem("hkai-language")).toBe("ja");
+  });
+
   it("has a Japanese and English value for every translation key", () => {
     for (const key of translationKeys) {
       expect(translate("ja", key)).not.toBe("");
@@ -513,6 +704,47 @@ describe("localization", () => {
     expect(translateStatus("ja", "Ready")).toBe("準備完了");
     expect(translateStatus("ja", "Running SAM inference...")).toBe("SAM推論を実行中...");
     expect(translateStatus("en", "Ready")).toBe("Ready");
+  });
+});
+
+describe("display theme", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("defaults to light, switches to dark, and persists the selection", () => {
+    render(<App />);
+
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(screen.getByRole("button", { name: "ライト" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "ダーク" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(screen.getByRole("button", { name: "ダーク" })).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem("hkai-theme")).toBe("dark");
+
+    fireEvent.click(screen.getByRole("button", { name: "ライト" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(window.localStorage.getItem("hkai-theme")).toBe("light");
+  });
+
+  it("restores a stored dark theme and labels the switch in English", () => {
+    window.localStorage.setItem("hkai-theme", "dark");
+    window.localStorage.setItem("hkai-language", "en");
+    render(<App />);
+
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(screen.getByRole("group", { name: "Theme" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("is a display preference that leaves the project and language untouched", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "ダーク" }));
+    expect(screen.getByText("変更なし")).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe("ja");
+    expect(window.localStorage.getItem("hkai-language")).toBe("ja");
   });
 });
 

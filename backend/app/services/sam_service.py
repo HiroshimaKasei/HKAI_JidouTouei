@@ -12,6 +12,8 @@ import cv2
 import numpy as np
 import torch
 
+from app.services.sam_models import DEFAULT_SAM_MODEL, SamModelSpec, checkpoint_path, get_model_spec
+
 
 @dataclass
 class PredictionBundle:
@@ -22,7 +24,8 @@ class PredictionBundle:
 
 @dataclass
 class CaptureEmbedding:
-    features: torch.Tensor
+    # SAM 1: the image-embedding tensor. SAM 2: its feature dict.
+    features: Any
     input_size: tuple[int, int]
     original_size: tuple[int, int]
 
@@ -36,22 +39,27 @@ class CaptureSamState:
 
 
 class SamService:
-    def __init__(self) -> None:
+    def __init__(self, model_id: str | None = None, device: str | None = None) -> None:
         self._states: OrderedDict[str, CaptureSamState] = OrderedDict()
         self._max_cached_captures = 16
         self._model_loaded = False
         self._predictor = None
-        self._requested_device = os.getenv("SAM_DEVICE", "auto").strip().lower()
+        self._model_spec: SamModelSpec = get_model_spec(model_id or DEFAULT_SAM_MODEL) or get_model_spec(DEFAULT_SAM_MODEL)
+        self._lock = threading.RLock()
+        self._last_prepare_ms: float | None = None
+        self._last_predict_ms: float | None = None
+        # Without an explicit device the SAM_DEVICE environment variable decides.
+        self._configure_device(device if device is not None else os.getenv("SAM_DEVICE", "auto"))
+
+    def _configure_device(self, requested: str) -> None:
+        self._requested_device = requested.strip().lower()
         if self._requested_device not in {"auto", "cpu", "cuda"}:
             self._requested_device = "auto"
         self._device = "cpu"
-        self._lock = threading.RLock()
         self._available = True
         self._startup_error = ""
         self._runtime_state = "idle"
         self._device_fallback_reason = ""
-        self._last_prepare_ms: float | None = None
-        self._last_predict_ms: float | None = None
         self._gpu_details = {
             "device_name": "CPU",
             "capability": "n/a",
@@ -122,6 +130,8 @@ class SamService:
             "error": self._startup_error,
             "fallback_reason": self._device_fallback_reason,
             "cached_captures": len(self._states),
+            "model_id": self._model_spec.id,
+            "model_label": self._model_spec.label,
             "last_prepare_ms": self._last_prepare_ms,
             "last_predict_ms": self._last_predict_ms,
         }
@@ -137,20 +147,31 @@ class SamService:
 
         self._runtime_state = "loading"
 
-        checkpoint = Path(__file__).resolve().parents[3] / "models" / "sam_vit_b_01ec64.pth"
+        spec = self._model_spec
+        checkpoint = checkpoint_path(spec)
+        if spec.family not in {"sam1", "sam2"}:
+            self._runtime_state = "error"
+            self._startup_error = f"{spec.label} is not supported by this application"
+            raise RuntimeError(self._startup_error)
         if not checkpoint.exists():
             self._runtime_state = "error"
-            self._startup_error = "SAM checkpoint not found at models/sam_vit_b_01ec64.pth"
+            self._startup_error = f"SAM checkpoint not found at models/{spec.checkpoint}"
             raise FileNotFoundError(
                 self._startup_error
             )
 
-        from segment_anything import SamPredictor, sam_model_registry
-
         try:
-            sam = sam_model_registry["vit_b"](checkpoint=str(checkpoint))
-            sam.to(device=self._device)
-            self._predictor = SamPredictor(sam)
+            if spec.family == "sam2":
+                from sam2.build_sam import build_sam2
+                from sam2.sam2_image_predictor import SAM2ImagePredictor
+
+                self._predictor = SAM2ImagePredictor(build_sam2(spec.config, str(checkpoint), device=self._device))
+            else:
+                from segment_anything import SamPredictor, sam_model_registry
+
+                sam = sam_model_registry[spec.arch](checkpoint=str(checkpoint))
+                sam.to(device=self._device)
+                self._predictor = SamPredictor(sam)
             self._model_loaded = True
             self._startup_error = ""
             self._runtime_state = "ready"
@@ -158,6 +179,31 @@ class SamService:
             self._runtime_state = "error"
             self._startup_error = str(exc)
             raise
+
+    def configure(self, model_id: str, device: str) -> bool:
+        """Switch model and/or device. Returns True when anything changed.
+
+        The loaded model and every cached embedding are dropped, because an
+        embedding from one model is meaningless to another. Registered capture
+        images are kept so they can be embedded again.
+        """
+        spec = get_model_spec(model_id)
+        if spec is None:
+            raise ValueError("Unknown SAM model")
+        requested = device.strip().lower()
+        with self._lock:
+            if spec.id == self._model_spec.id and requested == self._requested_device:
+                return False
+            self._predictor = None
+            self._model_loaded = False
+            for state in self._states.values():
+                state.embedding = None
+                state.latest_prediction = None
+            self._model_spec = spec
+            self._configure_device(requested)
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            return True
 
     def _touch_state(self, capture_id: str) -> CaptureSamState:
         state = self._states.pop(capture_id)
@@ -175,6 +221,20 @@ class SamService:
             self._evict_if_needed()
 
     def _snapshot_embedding(self) -> CaptureEmbedding:
+        if self._model_spec.family == "sam2":
+            # SAM2ImagePredictor keeps its embedding in private attributes; both
+            # the image embedding and the high-resolution features are needed.
+            cached = self._predictor._features
+            if not cached:
+                raise RuntimeError("SAM predictor produced empty embedding")
+            return CaptureEmbedding(
+                features={
+                    "image_embed": cached["image_embed"].detach().clone(),
+                    "high_res_feats": [item.detach().clone() for item in cached["high_res_feats"]],
+                },
+                input_size=(0, 0),
+                original_size=tuple(self._predictor._orig_hw[0]),
+            )
         features = self._predictor.features
         if features is None:
             raise RuntimeError("SAM predictor produced empty embedding")
@@ -185,6 +245,12 @@ class SamService:
         )
 
     def _restore_embedding(self, embedding: CaptureEmbedding) -> None:
+        if self._model_spec.family == "sam2":
+            self._predictor._features = embedding.features
+            self._predictor._orig_hw = [embedding.original_size]
+            self._predictor._is_image_set = True
+            self._predictor._is_batch = False
+            return
         self._predictor.features = embedding.features
         self._predictor.input_size = embedding.input_size
         self._predictor.original_size = embedding.original_size
@@ -237,6 +303,9 @@ class SamService:
                     point_labels=label_arr,
                     multimask_output=True,
                 )
+            # SAM 1 returns boolean masks, SAM 2 returns 0.0/1.0 floats.
+            masks = np.asarray(masks) > 0
+            scores = np.asarray(scores)
             state.latest_prediction = PredictionBundle(request_id=request_id, masks=masks, scores=scores)
             self._last_predict_ms = (time.perf_counter() - t0) * 1000.0
             if self._runtime_state != "error":

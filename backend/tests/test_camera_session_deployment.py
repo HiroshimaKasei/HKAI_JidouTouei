@@ -8,7 +8,9 @@ import threading
 
 import numpy as np
 import pytest
+from fastapi import HTTPException
 
+import app.main as main_module
 from app.main import _client_allowed
 from app.services.camera_service import CameraService
 from app.services.operator_session_service import OperatorSessionService
@@ -67,6 +69,20 @@ def test_operator_lock_requires_same_browser_tab_to_reclaim() -> None:
 def test_only_trusted_lan_clients_are_allowed() -> None:
     assert _client_allowed("192.168.10.25") is True
     assert _client_allowed("8.8.8.8") is False
+
+
+def test_app_page_is_revalidated_so_rebuilt_frontends_are_not_served_stale(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "index.html").write_text("<!doctype html><title>app</title>", encoding="utf-8")
+    (tmp_path / "inspection-camera.ico").write_bytes(b"icon")
+    monkeypatch.setattr(main_module, "FRONTEND_DIST_DIR", tmp_path)
+
+    for path in ("", "some/client/route", "inspection-camera.ico"):
+        response = main_module._serve_spa_path(path)
+        assert response.headers["cache-control"] == "no-cache", path
+
+    assert Path(main_module._serve_spa_path("some/client/route").path) == tmp_path / "index.html"
+    with pytest.raises(HTTPException):
+        main_module._serve_spa_path("api/missing")
 
 
 def test_daily_launcher_checks_readiness_and_does_not_install() -> None:

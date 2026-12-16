@@ -15,8 +15,10 @@ from pydantic import Field, ValidationError
 from app.routers._operator_guard import require_operator_lock
 from app.schemas.models import LoadProjectResponse, SaveProjectPayload
 from app.services.pdf_export_service import PdfExportService
+from app.services.drawing_service import copy_artifacts
 from app.services.project_service import MAX_ARCHIVE_BYTES
-from app.state import contour_service, project_service
+from app.services.settings_service import folder_problem
+from app.state import contour_service, project_service, settings_service
 
 router = APIRouter(prefix="/api/project", tags=["project"])
 pdf_export_service = PdfExportService()
@@ -95,6 +97,28 @@ def _normalize_payload(payload: dict) -> dict:
         style.setdefault("line_type", "solid")
         style.setdefault("width_mm", 0.35)
     return payload
+
+
+def _copy_to_export_folder(project_id: str, pdir: Path, has_result_pdf: bool) -> dict[str, object]:
+    """Copy the committed artifacts to the export folder chosen in settings.
+
+    This runs after the local save has been committed and never changes its
+    outcome: data/projects stays authoritative, and a failed copy is reported
+    as a warning the operator can act on by saving again.
+    """
+    settings = settings_service.get()
+    sources: dict[str, Path] = {}
+    if settings.export_result_pdf and has_result_pdf:
+        sources[".pdf"] = pdir / "result.pdf"
+    if settings.export_archive:
+        sources[".hkai"] = pdir / f"{project_id}.hkai"
+    if not settings.export_dir or not sources:
+        return {"status": "disabled", "files": [], "failed": [], "error": ""}
+    problem = folder_problem(settings.export_dir)
+    if problem:
+        return {"status": "failed", "files": [], "failed": [f"{project_id}{suffix}" for suffix in sources],
+                "error": "The export folder is not available"}
+    return copy_artifacts(Path(settings.export_dir), project_id, sources)
 
 
 @router.post("/save")
@@ -226,6 +250,7 @@ async def _save_validated_project(
                 result_status = "failed"
         archive_path = project_service.create_archive(project_id, project_dir=staging)
         project_service.commit_staged_project(project_id, staging, transaction, preserve_backup=bool(export_error))
+    export_copy = _copy_to_export_folder(project_id, pdir, result_status == "ready")
     return {
         "ok": True,
         "result_pdf_url": f"/api/project/{project_id}/result.pdf" if result_status == "ready" else "",
@@ -235,6 +260,7 @@ async def _save_validated_project(
             "project": {"status": "saved", "error": ""},
             "result_pdf": {"status": result_status, "error": export_error},
             "archive": {"status": "ready", "error": ""},
+            "export_copy": export_copy,
         },
     }
 

@@ -18,8 +18,13 @@ Build a reliable, approachable Windows 11 factory workstation for overlaying a c
 | Camera-side segmentation controls | `frontend/src/components/SegmentationControls.tsx` |
 | Right-hand sample / style controls | `frontend/src/components/InspectionInspector.tsx` |
 | UI languages / labels (Japanese first) | `frontend/src/i18n.ts` |
+| Light/dark display theme (per-browser preference) | `frontend/src/theme.ts`, tokens in `frontend/src/styles.css`, pre-paint script in `frontend/index.html` |
 | Three-pane CSS, breakpoints and colors | `frontend/src/styles.css` |
 | API client and operator token | `frontend/src/api.ts` |
+| Settings dialog and drawing picker (by part number) | `frontend/src/components/SettingsDialog.tsx`, `frontend/src/components/DrawingPicker.tsx` |
+| Workstation settings store (`data/settings.json`), main-PC-only settings API | `backend/app/services/settings_service.py`, `backend/app/routers/settings.py` |
+| Drawing folder listing, safe file serving, copy-to-folder after save | `backend/app/services/drawing_service.py`, `backend/app/routers/drawings.py`, `backend/app/routers/project.py` |
+| Selectable SAM models and their availability | `backend/app/services/sam_models.py` |
 | Frontend saved-data types | `frontend/src/types/models.ts` |
 | Backend schemas and legacy normalization | `backend/app/schemas/models.py`, `backend/app/routers/project.py` |
 | Camera ownership, acquisition, rotation | `backend/app/services/camera_service.py` |
@@ -30,7 +35,7 @@ Build a reliable, approachable Windows 11 factory workstation for overlaying a c
 | FastAPI routes, LAN gate, static frontend | `backend/app/main.py`, `backend/app/routers/` |
 | Single-operator lease | `backend/app/services/operator_session_service.py` |
 | One-time onboarding, software prep and daily launcher | `setup_workstation.bat`, `prepare_lan.bat`, `launch_operator.bat`, `create_desktop_shortcut.bat`, `stop_operator.bat` |
-| Operator-facing instructions and printable screenshots | [Japanese HTML manual](docs/user_guide/AI自動投影_かんたん操作ガイド.html) and its matching six-page PDF |
+| Operator-facing instructions and printable screenshots | [Japanese HTML manual](docs/user_guide/AI自動投影_かんたん操作ガイド.html) and its matching seven-page PDF |
 
 More detailed flow diagrams, endpoints, coordinate spaces and file layouts are in `docs/ARCHITECTURE.md`. See `docs/REVIEW_NOTES.md` for observed risks, not assumptions.
 
@@ -45,13 +50,17 @@ More detailed flow diagrams, endpoints, coordinate spaces and file layouts are i
 7. **Drawing transforms:** Raw SAM contour points and prompts are image pixels; `SampleTransform.tx/ty/rotationDeg`, `overlayScale` and PDF viewport pan/zoom are different concerns. Do not mix viewing transformations with persisted geometry. The current renderer uses a **1000 px display-page width**; PDF-native placement migration is NOT completed.
 8. **Style:** Per-sample `SampleStyle` stores `color`, `lineType` (`solid`, `dashed`, `dash_dot`), and `widthMm`. Preserve legacy `transform.color` migration and use consistent previews and PDF exports.
 9. **Saving:** Keep the original `source.pdf` and project data; local `data/projects/<id>/` is authoritative. Save snapshots are revision-checked; unfinished captures are temporary, not saved project data. Backend stages project changes and generates `result.pdf` and `<id>.hkai` with checksums. Hidden samples are excluded from PDF output, not editable data or per-sample DXF. Don't claim cloud upload or finished PDF success based solely on local JSON save. Never destructively migrate existing projects.
-10. **Security:** An operator lock and a trusted IP allowlist are NOT user authentication. Do not expose sensitive settings or Drive credentials to browsers. Do not open port 8000 to the internet.
+10. **Security:** An operator lock and a trusted IP allowlist are NOT user authentication. Do not expose sensitive settings or Drive credentials to browsers. Do not open port 8000 to the internet. Settings can be changed only from a browser on the main PC (loopback) that also holds the operator lock; that is a location check, not authentication. LAN clients get a reduced settings view without folder paths, network ranges or server paths. Network values stay read-only in the UI.
 11. **User experience:** Japanese is default; all new user-facing controls need `ja` and `en` translations. Name remains **AI自動投影**. Keep 3 panels: camera left, PDF center, inspector right; no zoom/reconnect on resizing.
 12. **No unrelated rewrites:** Preserve the working DFK/IC4, SAM, contour extraction, PDF, `.hkai`, LAN and launcher workflows. Use scoped, testable changes.
 
 ## 4. Current feature boundaries
 
-**Implemented in source:** resizable workspace with compact inspector drawer; localStorage widths; ja/en switch; live/test image switch; no camera zoom; 90° camera rotation; prompt+SAM acceptance; reversible sample edits and numeric placement; line styles; Konva PDF overlay with view-only recenter; local project picker, archive import and saved-artifact downloads; local `result.pdf` and `.hkai`; FastAPI static LAN server; operator lease.
+**Implemented in source:** resizable workspace with compact inspector drawer; localStorage widths; ja/en switch; light/dark theme switch (UI chrome only); live/test image switch; no camera zoom; 90° camera rotation; prompt+SAM acceptance; reversible sample edits and numeric placement; line styles; Konva PDF overlay with view-only recenter; local project picker, archive import and saved-artifact downloads; local `result.pdf` and `.hkai`; FastAPI static LAN server; operator lease; settings dialog (main PC only) for a drawing folder, drawing selection mode, a copy-to folder for saved results, and the SAM model/device; drawing picker that searches the drawing folder by part number / file name; SAM 1 ViT-B/L/H and SAM 2.1 Tiny/Small/Base+/Large selectable when their package and checkpoint are present.
+
+**Folder settings are not Google Drive integration.** The drawing and copy-to folders are ordinary folders on the main PC. Pointing them at a Google Drive for desktop folder works, but the application never calls Google, holds no Google credentials and cannot tell whether a sync finished. The UI must say "copied", never "uploaded". `data/projects/` stays authoritative and a failed copy is a warning, not a failed save.
+
+**SAM model limits:** SAM 2.1 Tiny was run for real on the development PC only (native Windows, Python 3.10, Torch 2.9 CPU, `sam2` at commit `2b90b9f`) with synthetic shapes, through the service and through the UI. The other SAM 2.1 sizes, the CUDA path, real camera shadows and the factory PC are not verified. `test_real_sam2_tiny_segments_a_synthetic_shadow_on_cpu` runs the real model when the package and checkpoint are present and is skipped otherwise; a skip is not a pass. `sam2` is optional and deliberately not in `requirements.txt`. SAM 3 is listed as unsupported (Python 3.12+, CUDA GPU, gated checkpoints) and has no adapter.
 
 **Not implemented:** Google Workspace OAuth, administrator authentication, Shared Drive file browser, durable Drive sync/retry/conflict queue, fully PDF-native coordinate migration. Do not write docs or mock UI suggesting they exist.
 
@@ -87,6 +96,7 @@ Python 3.11 recommended, Node.js 20+. `models/sam_vit_b_01ec64.pth` must be prov
 - **PDF:** `PdfOverlayPanel.test.tsx`; validate page switching, bounds, pan-only recenter semantics, and no persisted-transform mutation. Add exported-PDF geometry comparisons, including rotated/cropped/multi-page source PDFs.
 - **Project:** `backend/tests/test_project_*`; verify JSON/`source.pdf`/captures/masks/contours/DXF/result PDF/archive roundtrip, corrupt archives, checksums, old schema compatibility and safe imports.
 - **SAM:** `backend/tests/test_sam_*`; use mocks for heavyweight hardware/model dependencies; don't claim real GPU inference unless executed.
+- **Settings/drawings:** `backend/tests/test_settings.py`, `SettingsDialog.test.tsx`, `DrawingPicker.test.tsx`; main-PC-only writes, reduced LAN view, path-traversal rejection, copy-to-folder success/failure, model availability and embedding invalidation on model change. `conftest.py` isolates every test from the real `data/settings.json`; keep that fixture.
 - **LAN/security:** `backend/tests/test_camera_session_deployment.py`; operator exclusivity, CIDR filtering, restart state and not confusing locking with authentication.
 
 **Windows onboarding check:** 73 backend and 54 frontend tests passed in a freshly prepared environment. The production build and shortcut were verified. This is not physical camera or GPU qualification.

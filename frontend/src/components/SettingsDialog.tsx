@@ -1,0 +1,317 @@
+import { useEffect, useState } from "react";
+
+import {
+  browseFolders,
+  getSettings,
+  saveSettings,
+  SettingsValidationError,
+  type DrawingSelection,
+  type FolderListing,
+  type FolderState,
+  type SamDevice,
+  type SamModelInfo,
+  type SettingsInfo,
+  type SettingsValues,
+} from "../api";
+import { useModalDialog } from "../hooks/useModalDialog";
+import { translate, type Language, type TranslationKey } from "../i18n";
+
+type Props = {
+  language: Language;
+  // True while a frozen capture / SAM prompts exist; changing the model discards them.
+  hasActiveSegmentation: boolean;
+  onClose: () => void;
+  onSaved: (info: SettingsInfo) => void;
+};
+
+const ERROR_KEYS: Record<string, TranslationKey> = {
+  not_absolute: "errNotAbsolute",
+  not_found: "errNotFound",
+  not_writable: "errNotWritable",
+  inside_projects: "errInsideProjects",
+  invalid_choice: "errInvalidChoice",
+  model_unavailable: "errModelUnavailable",
+  cuda_unavailable: "errCudaUnavailable",
+};
+
+const MODEL_STATUS_KEYS: Record<SamModelInfo["status"], TranslationKey> = {
+  ready: "modelReady",
+  missing_checkpoint: "modelMissingCheckpoint",
+  missing_package: "modelMissingPackage",
+  unsupported: "modelUnsupported",
+};
+
+type FolderField = "drawings_dir" | "export_dir";
+
+function FolderChooser({ language, start, onChoose, onCancel }: {
+  language: Language; start: string; onChoose: (path: string) => void; onCancel: () => void;
+}) {
+  const [listing, setListing] = useState<FolderListing | null>(null);
+  const [error, setError] = useState("");
+  const t = (key: TranslationKey) => translate(language, key);
+
+  function open(path: string, fallbackToDrives = false) {
+    setError("");
+    void browseFolders(path).then(setListing).catch((err: Error) => {
+      if (fallbackToDrives) {
+        open("");
+      } else {
+        setError(err.message);
+      }
+    });
+  }
+
+  useEffect(() => open(start, true), []);
+
+  return (
+    <div className="folder-chooser" role="group" aria-label={t("browse")}>
+      <div className="folder-chooser-bar">
+        <button type="button" onClick={() => open(listing?.parent ?? "")} disabled={!listing || listing.parent === null}>{t("parentFolder")}</button>
+        <span className="folder-chooser-path">{listing?.path || t("drives")}</span>
+      </div>
+      {error ? <p className="error-text" role="alert">{error}</p> : null}
+      {listing === null && !error ? <p role="status">{t("loading")}</p> : null}
+      {listing && listing.folders.length === 0 ? <p className="hint">{t("noSubfolders")}</p> : null}
+      {listing && listing.folders.length > 0 ? (
+        <ul className="folder-list">
+          {listing.folders.map((folder) => (
+            <li key={folder.path}><button type="button" onClick={() => open(folder.path)}>{folder.name}</button></li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="dialog-actions">
+        <button type="button" onClick={onCancel}>{t("cancel")}</button>
+        <button type="button" className="primary-action" onClick={() => listing?.path && onChoose(listing.path)} disabled={!listing?.path}>{t("useThisFolder")}</button>
+      </div>
+    </div>
+  );
+}
+
+export function SettingsDialog({ language, hasActiveSegmentation, onClose, onSaved }: Props) {
+  const [info, setInfo] = useState<SettingsInfo | null>(null);
+  const [form, setForm] = useState<SettingsValues | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [browsing, setBrowsing] = useState<FolderField | null>(null);
+  const { dialogRef, onKeyDown } = useModalDialog(onClose, saving);
+  const t = (key: TranslationKey) => translate(language, key);
+  const editable = Boolean(info?.editable);
+
+  useEffect(() => {
+    let active = true;
+    void getSettings().then((loaded) => {
+      if (!active) return;
+      setInfo(loaded);
+      setForm(loaded.settings);
+    }).catch((err: Error) => {
+      if (active) setLoadError(err.message);
+    });
+    return () => { active = false; };
+  }, []);
+
+  function update(patch: Partial<SettingsValues>) {
+    setForm((current) => (current ? { ...current, ...patch } : current));
+    setFieldErrors((current) => {
+      const next = { ...current };
+      for (const key of Object.keys(patch)) delete next[key];
+      return next;
+    });
+  }
+
+  function setFolder(field: FolderField, value: string) {
+    update(field === "drawings_dir" ? { drawings_dir: value } : { export_dir: value });
+  }
+
+  async function save() {
+    if (!info || !form || saving) return;
+    const samChanges = form.sam_model !== info.settings.sam_model || form.sam_device !== info.settings.sam_device;
+    if (samChanges && hasActiveSegmentation && !window.confirm(t("samChangeWarning"))) return;
+    setSaving(true);
+    setSaveError("");
+    setFieldErrors({});
+    try {
+      onSaved(await saveSettings(form));
+      onClose();
+    } catch (err) {
+      if (err instanceof SettingsValidationError) {
+        setFieldErrors(Object.fromEntries(err.errors.map((item) => [item.field, t(ERROR_KEYS[item.code] ?? "errInvalidChoice")])));
+        setSaveError(t("settingsSaveFailed"));
+      } else {
+        setSaveError(`${t("settingsSaveFailed")}: ${(err as Error).message}`);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function folderStatus(state: FolderState, field: FolderField) {
+    // Only describe the saved value; an edited path is checked when saving.
+    if (!info || !form || form[field] !== info.settings[field]) return null;
+    if (!state.configured) return <span className="status-chip">{t("folderNotSet")}</span>;
+    if (state.ok) return <span className="status-chip ok">{t("folderOk")}</span>;
+    return <span className="status-chip bad">{t(ERROR_KEYS[state.code] ?? "errNotFound")}</span>;
+  }
+
+  function folderRow(field: FolderField, label: TranslationKey, help: TranslationKey, state: FolderState) {
+    if (!form) return null;
+    const inputId = `settings-${field}`;
+    if (!editable) {
+      return (
+        <div className="settings-field">
+          <span className="settings-label">{t(label)}</span>
+          <div className="settings-inline">
+            {state.configured
+              ? <span className={state.ok ? "status-chip ok" : "status-chip bad"}>{state.ok ? t("folderOk") : t(ERROR_KEYS[state.code] ?? "errNotFound")}</span>
+              : <span className="status-chip">{t("folderNotSet")}</span>}
+            <span className="hint inline">{t("hiddenOnLan")}</span>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="settings-field">
+        <label className="settings-label" htmlFor={inputId}>{t(label)}</label>
+        <div className="settings-inline">
+          <input id={inputId} type="text" className="path-input" value={form[field]} spellCheck={false} autoComplete="off"
+            aria-invalid={Boolean(fieldErrors[field])} aria-describedby={`${inputId}-help`}
+            onChange={(event) => setFolder(field, event.target.value)} />
+          <button type="button" aria-expanded={browsing === field} onClick={() => setBrowsing(browsing === field ? null : field)}>{t("browse")}</button>
+          {folderStatus(state, field)}
+        </div>
+        {fieldErrors[field] ? <p className="error-text" role="alert">{fieldErrors[field]}</p> : null}
+        <p className="hint" id={`${inputId}-help`}>{t(help)}</p>
+        {browsing === field ? (
+          <FolderChooser language={language} start={form[field]} onCancel={() => setBrowsing(null)}
+            onChoose={(path) => { setFolder(field, path); setBrowsing(null); }} />
+        ) : null}
+      </div>
+    );
+  }
+
+  function modelDetail(model: SamModelInfo): string {
+    if (model.status === "missing_checkpoint") return `${t("modelPlaceFile")}: ${model.checkpoint}`;
+    if (model.status === "missing_package") return `${t("modelNeedsPackage")}: ${model.package} / ${model.checkpoint}`;
+    if (model.status === "unsupported") return t("sam3Requirements");
+    return "";
+  }
+
+  const selections: Array<[DrawingSelection, TranslationKey]> = [
+    ["both", "selectionBoth"], ["folder", "selectionFolder"], ["upload", "selectionUpload"],
+  ];
+  const devices: Array<[SamDevice, TranslationKey]> = [["auto", "deviceAuto"], ["cpu", "deviceCpu"], ["cuda", "deviceCuda"]];
+
+  return (
+    <div className="dialog-backdrop">
+      <div ref={dialogRef} className="dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabIndex={-1} onKeyDown={onKeyDown}>
+        <h2 id="settings-title">{t("settings")}</h2>
+        {loadError ? <p className="error-text" role="alert">{t("settingsLoadFailed")}: {loadError}</p> : null}
+        {!info && !loadError ? <p role="status">{t("loading")}</p> : null}
+        {info && form ? (
+          <>
+            {!editable ? <p className="settings-notice" role="note">{t("settingsMainPcOnly")}</p> : null}
+            {info.load_error ? <p className="settings-notice warn" role="alert">{t("settingsFileUnreadable")}</p> : null}
+
+            <section className="settings-section" aria-labelledby="settings-drawings">
+              <h3 id="settings-drawings">{t("drawingsSection")}</h3>
+              {folderRow("drawings_dir", "drawingsFolder", "drawingsFolderHelp", info.folders.drawings)}
+              <fieldset className="settings-field" disabled={!editable}>
+                <legend className="settings-label">{t("partSelection")}</legend>
+                {selections.map(([value, label]) => (
+                  <label className="settings-choice" key={value}>
+                    <input type="radio" name="drawing-selection" checked={form.drawing_selection === value} onChange={() => update({ drawing_selection: value })} />
+                    <span>{t(label)}</span>
+                  </label>
+                ))}
+                {editable && !form.drawings_dir.trim() && form.drawing_selection !== "upload" ? <p className="hint">{t("selectionNeedsFolder")}</p> : null}
+              </fieldset>
+            </section>
+
+            <section className="settings-section" aria-labelledby="settings-save">
+              <h3 id="settings-save">{t("saveSection")}</h3>
+              <div className="settings-field">
+                <span className="settings-label">{t("localStore")}</span>
+                {info.storage ? <code className="path-text">{info.storage.projects_dir}</code> : <span className="hint inline">{t("hiddenOnLan")}</span>}
+                <p className="hint">{t("localStoreHelp")}</p>
+              </div>
+              {folderRow("export_dir", "exportFolder", "exportFolderHelp", info.folders.export)}
+              <fieldset className="settings-field" disabled={!editable}>
+                <legend className="settings-label">{t("exportWhat")}</legend>
+                <label className="settings-choice">
+                  <input type="checkbox" checked={form.export_result_pdf} onChange={(event) => update({ export_result_pdf: event.target.checked })} />
+                  <span>{t("exportResultPdf")}</span>
+                </label>
+                <label className="settings-choice">
+                  <input type="checkbox" checked={form.export_archive} onChange={(event) => update({ export_archive: event.target.checked })} />
+                  <span>{t("exportArchive")}</span>
+                </label>
+              </fieldset>
+            </section>
+
+            <section className="settings-section" aria-labelledby="settings-sam">
+              <h3 id="settings-sam">{t("samSection")}</h3>
+              <p className="hint">{t("samModelHelp")}</p>
+              <fieldset className="settings-field" disabled={!editable}>
+                <legend className="settings-label">{t("samModel")}</legend>
+                {info.sam.models.map((model) => {
+                  const current = info.settings.sam_model === model.id;
+                  return (
+                    <label className={model.status === "ready" || current ? "settings-choice model-choice" : "settings-choice model-choice unavailable"} key={model.id}>
+                      <input type="radio" name="sam-model" checked={form.sam_model === model.id} disabled={model.status !== "ready" && !current}
+                        onChange={() => update({ sam_model: model.id })} aria-label={model.label} />
+                      <span className="model-name">{model.label}</span>
+                      <span className="model-size">{model.params_m}M {t("parameters")}</span>
+                      <span className={model.status === "ready" ? "status-chip ok" : "status-chip"}>{t(MODEL_STATUS_KEYS[model.status])}</span>
+                      {modelDetail(model) ? <span className="model-detail">{modelDetail(model)}</span> : null}
+                    </label>
+                  );
+                })}
+                {fieldErrors.sam_model ? <p className="error-text" role="alert">{fieldErrors.sam_model}</p> : null}
+                {info.storage ? <p className="hint">{t("modelsFolder")}: <code className="path-text">{info.storage.models_dir}</code></p> : null}
+              </fieldset>
+              <div className="settings-field">
+                <label className="settings-label" htmlFor="settings-sam-device">{t("samDevice")}</label>
+                <div className="settings-inline">
+                  <select id="settings-sam-device" value={form.sam_device} disabled={!editable} aria-invalid={Boolean(fieldErrors.sam_device)}
+                    onChange={(event) => update({ sam_device: event.target.value as SamDevice })}>
+                    {devices.map(([value, label]) => (
+                      <option key={value} value={value} disabled={value === "cuda" && !info.sam.cuda_available && info.settings.sam_device !== "cuda"}>{t(label)}</option>
+                    ))}
+                  </select>
+                  {!info.sam.cuda_available ? <span className="hint inline">{t("cudaNotDetected")}</span> : null}
+                </div>
+                {fieldErrors.sam_device ? <p className="error-text" role="alert">{fieldErrors.sam_device}</p> : null}
+              </div>
+              {editable ? <p className="hint">{t("samChangeWarning")}</p> : null}
+            </section>
+
+            <section className="settings-section" aria-labelledby="settings-network">
+              <h3 id="settings-network">{t("networkSection")}</h3>
+              {info.network ? (
+                <>
+                  <dl className="settings-facts">
+                    <dt>{t("lanAddress")}</dt>
+                    <dd>{info.network.lan_addresses.length
+                      ? info.network.lan_addresses.map((address) => <code className="path-text" key={address}>{`http://${address}:${info.network?.port}`}</code>)
+                      : t("noLanAddress")}</dd>
+                    <dt>{t("trustedRanges")}</dt>
+                    <dd>{info.network.trusted_cidrs.map((cidr) => <code className="path-text" key={cidr}>{cidr}</code>)}</dd>
+                    <dt>{t("operatorLock")}</dt>
+                    <dd>{info.network.operator_lock_seconds}</dd>
+                  </dl>
+                  <p className="hint">{t("networkHelp")}</p>
+                </>
+              ) : <p className="hint">{t("hiddenOnLan")}</p>}
+            </section>
+          </>
+        ) : null}
+        {saveError ? <p className="error-text" role="alert">{saveError}</p> : null}
+        <div className="dialog-actions">
+          <button onClick={onClose} disabled={saving}>{t(editable ? "cancel" : "close")}</button>
+          {editable ? <button className="primary-action" onClick={() => void save()} disabled={saving || !form}>{t(saving ? "saving" : "saveSettings")}</button> : null}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import FRONTEND_DIST_DIR, TRUSTED_LAN_CIDRS
-from app.routers import camera, health, project, sam, session
+from app.routers import camera, drawings, health, project, sam, session, settings
 from app.state import camera_service
 
 app = FastAPI(title="AI自動投影 API", version="0.2.0")
@@ -52,12 +52,20 @@ app.include_router(session.router)
 app.include_router(camera.router)
 app.include_router(sam.router)
 app.include_router(project.router)
+app.include_router(settings.router)
+app.include_router(drawings.router)
 
 
 if FRONTEND_DIST_DIR.exists():
     assets_dir = FRONTEND_DIST_DIR / "assets"
     if assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+
+# index.html and the other unhashed files in the build root must be revalidated
+# on every load; otherwise a browser can keep showing the previous UI after the
+# frontend is rebuilt. Hashed files under /assets stay cacheable.
+_REVALIDATE_HEADERS = {"Cache-Control": "no-cache"}
 
 
 def _serve_spa_path(path: str) -> FileResponse:
@@ -72,9 +80,9 @@ def _serve_spa_path(path: str) -> FileResponse:
         target = (FRONTEND_DIST_DIR / path).resolve()
         root = FRONTEND_DIST_DIR.resolve()
         if target.exists() and target.is_file() and root in target.parents:
-            return FileResponse(path=target)
+            return FileResponse(path=target, headers=_REVALIDATE_HEADERS)
 
-    return FileResponse(path=index_file)
+    return FileResponse(path=index_file, headers=_REVALIDATE_HEADERS)
 
 
 @app.get("/")

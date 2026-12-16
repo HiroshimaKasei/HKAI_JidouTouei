@@ -31,6 +31,15 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 
 - No implemented OAuth, admin-only Settings, Shared Drive browser, persistent upload queue or conflict management. The backend CIDR gate and browser operator lease are not authentication. Plan a security review before exposing company drawings broadly or adding Google credentials.
 
+## Settings, drawing folder and SAM model selection (added)
+
+- Settings are stored in `data/settings.json` and can be changed only from a browser on the main PC that holds the operator lock. This is a loopback check, not authentication: anyone at the main PC can change them, and a reverse proxy on the main PC would make every client look local.
+- The drawing and copy-to folders work with Google Drive for desktop but are not Drive integration. The copy-to step overwrites `<project_id>.pdf` / `<project_id>.hkai` on each save and cannot detect a sync conflict or an offline Drive that still exposes its folder.
+- Drawing search walks the folder on every query (capped at 20,000 PDFs, 200 results). A very large or slow Drive folder may need an index later.
+- SAM 2.1 Tiny ran for real on the development PC (native Windows, CPU, `sam2` commit `2b90b9f`): on a synthetic 2048×3072 image an embedding took about 1.1 s against about 4.5 s for SAM ViT-B, prediction about 70 ms, with matching masks on simple dark-on-light shapes. That is a speed and wiring check, not evidence about real camera shadows. Small, Base+ and Large, CUDA, and the factory PC are unverified. The adapter relies on private `SAM2ImagePredictor` attributes (`_features`, `_orig_hw`) to cache embeddings per capture, so re-run the real-model test after upgrading `sam2`. Meta documents SAM 2 for GPU/WSL; native Windows CPU worked here but is not a supported configuration upstream.
+- Network values (port, allowed IP ranges, lock timeout) are shown read-only; they still come from environment variables.
+- The operator guide (HTML and PDF) does not yet describe Settings or the Choose Drawing button, and its overview screenshot predates the theme, language and settings header controls.
+
 ## P2: Camera input and hardware checks
 
 - `frontend/src/components/CameraPanel.tsx:onUploadTestMode` now retains the input element before awaiting so its value can be reset after upload.

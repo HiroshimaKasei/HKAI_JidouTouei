@@ -5,6 +5,12 @@
     <link rel="icon" href="/inspection-camera.ico" sizes="any" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI自動投影</title>
+    <script>
+      // Apply a stored dark theme before first paint (key matches src/theme.ts).
+      try {
+        if (window.localStorage.getItem("hkai-theme") === "dark") document.documentElement.dataset.theme = "dark";
+      } catch (error) { /* storage unavailable: stay on the light theme */ }
+    </script>
   </head>
   <body>
     <div id="root"></div>

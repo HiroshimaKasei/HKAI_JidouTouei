@@ -1,0 +1,172 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { browseFolders, getSettings, saveSettings, SettingsValidationError, type SettingsInfo } from "../api";
+import { SettingsDialog } from "./SettingsDialog";
+
+vi.mock("../api", () => ({
+  getSettings: vi.fn(),
+  saveSettings: vi.fn(),
+  browseFolders: vi.fn(),
+  SettingsValidationError: class SettingsValidationError extends Error {
+    errors: Array<{ field: string; code: string }>;
+    constructor(errors: Array<{ field: string; code: string }>) {
+      super("Invalid settings");
+      this.errors = errors;
+    }
+  },
+}));
+
+function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
+  return {
+    editable: true,
+    settings: {
+      drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "", export_result_pdf: true, export_archive: true,
+      drawing_selection: "both", sam_model: "sam_vit_b", sam_device: "auto",
+    },
+    folders: { drawings: { configured: true, ok: true, code: "" }, export: { configured: false, ok: false, code: "" } },
+    sam: {
+      models: [
+        { id: "sam_vit_b", family: "sam1", label: "SAM ViT-B", checkpoint: "sam_vit_b_01ec64.pth", package: "segment_anything", params_m: 91, status: "ready" },
+        { id: "sam_vit_h", family: "sam1", label: "SAM ViT-H", checkpoint: "sam_vit_h_4b8939.pth", package: "segment_anything", params_m: 636, status: "missing_checkpoint" },
+        { id: "sam2.1_hiera_tiny", family: "sam2", label: "SAM 2.1 Tiny", checkpoint: "sam2.1_hiera_tiny.pt", package: "sam2", params_m: 38.9, status: "missing_package" },
+        { id: "sam3", family: "sam3", label: "SAM 3", checkpoint: "", package: "sam3", params_m: 848, status: "unsupported" },
+      ],
+      cuda_available: false, active_device: "cpu", error: "",
+    },
+    network: { port: 8000, lan_addresses: ["192.168.10.5"], trusted_cidrs: ["127.0.0.1/32", "192.168.0.0/16"], operator_lock_seconds: 300 },
+    storage: { projects_dir: "C:\\app\\data\\projects", models_dir: "C:\\app\\models" },
+    load_error: "",
+    ...patch,
+  };
+}
+
+function renderDialog(props: Partial<React.ComponentProps<typeof SettingsDialog>> = {}) {
+  const onClose = vi.fn();
+  const onSaved = vi.fn();
+  render(<SettingsDialog language="en" hasActiveSegmentation={false} onClose={onClose} onSaved={onSaved} {...props} />);
+  return { onClose, onSaved };
+}
+
+describe("SettingsDialog", () => {
+  beforeEach(() => {
+    vi.mocked(getSettings).mockReset();
+    vi.mocked(saveSettings).mockReset();
+    vi.mocked(browseFolders).mockReset();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  it("shows folders, models with the reason they cannot be chosen, and read-only network facts", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    renderDialog();
+
+    expect(await screen.findByRole("textbox", { name: "Drawing folder" })).toHaveValue("G:\\Shared drives\\Drawings");
+    expect(screen.getByText("C:\\app\\data\\projects")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "SAM ViT-B" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "SAM ViT-H" })).toBeDisabled();
+    expect(screen.getByText("File to place in the models folder: sam_vit_h_4b8939.pth")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "SAM 2.1 Tiny" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "SAM 3" })).toBeDisabled();
+    expect(screen.getByText(/SAM 3 needs Python 3.12 or later, a CUDA GPU/)).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "GPU (CUDA)" })).toBeDisabled();
+    expect(screen.getByText("http://192.168.10.5:8000")).toBeInTheDocument();
+    expect(screen.getByText("192.168.0.0/16")).toBeInTheDocument();
+    expect(screen.getByText(/are not a login/)).toBeInTheDocument();
+  });
+
+  it("saves edited values, reports them to the app and closes", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    const saved = { ...info(), sam_changed: false };
+    vi.mocked(saveSettings).mockResolvedValue(saved);
+    const { onClose, onSaved } = renderDialog();
+
+    fireEvent.change(await screen.findByRole("textbox", { name: "Copy-to folder" }), { target: { value: "G:\\Shared drives\\Results" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Pick from the drawing folder by part number only" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Project file (.hkai)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({
+      drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "G:\\Shared drives\\Results", export_result_pdf: true, export_archive: false,
+      drawing_selection: "folder", sam_model: "sam_vit_b", sam_device: "auto",
+    }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+    expect(onClose).toHaveBeenCalled();
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it("shows each rejected field in the current language and stays open", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(saveSettings).mockRejectedValue(new SettingsValidationError([
+      { field: "drawings_dir", code: "not_found" }, { field: "export_dir", code: "not_writable" },
+    ]));
+    const { onClose, onSaved } = renderDialog({ language: "ja" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "設定を保存" }));
+    expect(await screen.findByText("フォルダが見つかりません")).toBeInTheDocument();
+    expect(screen.getByText("このフォルダには書き込めません")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "図面フォルダ" })).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("設定を保存できませんでした")).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "図面フォルダ" }), { target: { value: "D:\\図面" } });
+    expect(screen.queryByText("フォルダが見つかりません")).not.toBeInTheDocument();
+  });
+
+  it("asks before a model change discards work in progress", async () => {
+    const twoReady = info();
+    twoReady.sam.models[2].status = "ready";
+    vi.mocked(getSettings).mockResolvedValue(twoReady);
+    vi.mocked(window.confirm).mockReturnValue(false);
+    renderDialog({ hasActiveSegmentation: true });
+
+    fireEvent.click(await screen.findByRole("radio", { name: "SAM 2.1 Tiny" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(window.confirm).toHaveBeenCalled();
+    expect(saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("fills a folder from the main-PC folder chooser", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(browseFolders).mockImplementation(async (path) => path === "G:\\Results"
+      ? { path: "G:\\Results", parent: "G:\\", folders: [], truncated: false }
+      : { path: "", parent: null, folders: [{ name: "G:\\", path: "G:\\Results" }], truncated: false });
+    renderDialog();
+
+    const browseButtons = await screen.findAllByRole("button", { name: "Browse" });
+    fireEvent.click(browseButtons[1]);
+    const chooser = await screen.findByRole("group", { name: "Browse" });
+    expect(browseFolders).toHaveBeenCalledWith("");
+    expect(within(chooser).getByRole("button", { name: "Use this folder" })).toBeDisabled();
+    fireEvent.click(await within(chooser).findByRole("button", { name: "G:\\" }));
+    expect(await within(chooser).findByText("No sub-folders")).toBeInTheDocument();
+    fireEvent.click(within(chooser).getByRole("button", { name: "Use this folder" }));
+
+    expect(screen.getByRole("textbox", { name: "Copy-to folder" })).toHaveValue("G:\\Results");
+    expect(screen.queryByRole("group", { name: "Browse" })).not.toBeInTheDocument();
+  });
+
+  it("is read-only on LAN PCs and never shows folder locations there", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info({
+      editable: false, network: null, storage: null,
+      settings: { ...info().settings, drawings_dir: "", export_dir: "" },
+    }));
+    const { onClose } = renderDialog();
+
+    expect(await screen.findByText(/can only be changed in a browser on the main PC/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "SAM ViT-B" })).toBeDisabled();
+    expect(screen.getAllByText("Shown on the main PC only").length).toBeGreaterThanOrEqual(3);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("reports a settings load failure", async () => {
+    vi.mocked(getSettings).mockRejectedValue(new Error("server offline"));
+    renderDialog();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Settings could not be loaded: server offline");
+    expect(screen.queryByRole("button", { name: "Save settings" })).not.toBeInTheDocument();
+  });
+});

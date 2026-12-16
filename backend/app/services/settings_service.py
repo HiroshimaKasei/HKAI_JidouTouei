@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, fields, replace
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+from typing import Any
+from uuid import uuid4
+
+from app import config
+from app.services.sam_models import DEFAULT_SAM_MODEL
+
+DRAWING_SELECTION_MODES = ("both", "folder", "upload")
+SAM_DEVICES = ("auto", "cpu", "cuda")
+
+
+def _env_sam_device() -> str:
+    value = os.getenv("SAM_DEVICE", "auto").strip().lower()
+    return value if value in SAM_DEVICES else "auto"
+
+
+@dataclass(frozen=True)
+class AppSettings:
+    """Workstation settings kept on the main PC in data/settings.json.
+
+    Folder values are plain folders on the main PC. A folder synced by Google
+    Drive for desktop works, but this application never talks to Google Drive
+    itself and cannot confirm that a sync has finished.
+    """
+
+    drawings_dir: str = ""
+    export_dir: str = ""
+    export_result_pdf: bool = True
+    export_archive: bool = True
+    drawing_selection: str = "both"
+    sam_model: str = DEFAULT_SAM_MODEL
+    sam_device: str = "auto"
+
+
+class SettingsValidationError(ValueError):
+    def __init__(self, errors: list[dict[str, str]]) -> None:
+        super().__init__("Invalid settings")
+        self.errors = errors
+
+
+def clean_folder_text(value: str) -> str:
+    """Trim whitespace and the quotes Windows adds with "Copy as path"."""
+    text = value.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'"}:
+        text = text[1:-1].strip()
+    return text
+
+
+def folder_problem(value: str, *, must_be_writable: bool = False) -> str:
+    """Return "" when the folder is usable, otherwise a short error code."""
+    path = Path(value)
+    if not path.is_absolute():
+        return "not_absolute"
+    try:
+        if not path.is_dir():
+            return "not_found"
+    except OSError:
+        return "not_found"
+    if must_be_writable:
+        probe = path / f".hkai-write-test-{uuid4().hex}.tmp"
+        try:
+            probe.write_bytes(b"")
+        except OSError:
+            return "not_writable"
+        finally:
+            try:
+                probe.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return ""
+
+
+def _inside(path: Path, parent: Path) -> bool:
+    try:
+        resolved = path.resolve()
+        root = parent.resolve()
+    except OSError:
+        return False
+    return resolved == root or root in resolved.parents
+
+
+class SettingsService:
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path if path is not None else config.SETTINGS_FILE
+        self._lock = threading.RLock()
+        self.load_error = ""
+        self._settings = self._load()
+
+    def _defaults(self) -> AppSettings:
+        return AppSettings(sam_device=_env_sam_device())
+
+    def _load(self) -> AppSettings:
+        defaults = self._defaults()
+        if not self._path.is_file():
+            return defaults
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            # Keep the unreadable file for manual recovery; run on defaults.
+            self.load_error = "settings.json could not be read; defaults are in use"
+            return defaults
+        if not isinstance(raw, dict):
+            self.load_error = "settings.json is not a settings object; defaults are in use"
+            return defaults
+        values: dict[str, Any] = {}
+        for item in fields(AppSettings):
+            value = raw.get(item.name)
+            default = getattr(defaults, item.name)
+            # Unknown or wrongly typed values fall back to the default so a hand
+            # edit can never stop the server from starting.
+            values[item.name] = value if isinstance(value, type(default)) else default
+        if values["drawing_selection"] not in DRAWING_SELECTION_MODES:
+            values["drawing_selection"] = defaults.drawing_selection
+        if values["sam_device"] not in SAM_DEVICES:
+            values["sam_device"] = defaults.sam_device
+        return AppSettings(**values)
+
+    def get(self) -> AppSettings:
+        with self._lock:
+            return self._settings
+
+    def validate(self, patch: dict[str, Any]) -> AppSettings:
+        """Return the settings that `patch` would produce, or raise with every problem."""
+        current = self.get()
+        errors: list[dict[str, str]] = []
+        values = asdict(current)
+        for key, value in patch.items():
+            if key not in values or value is None:
+                continue
+            if not isinstance(value, type(values[key])):
+                errors.append({"field": key, "code": "invalid_choice"})
+                continue
+            values[key] = value
+
+        values["drawings_dir"] = clean_folder_text(values["drawings_dir"])
+        values["export_dir"] = clean_folder_text(values["export_dir"])
+        if values["drawings_dir"]:
+            code = folder_problem(values["drawings_dir"])
+            if code:
+                errors.append({"field": "drawings_dir", "code": code})
+        if values["export_dir"]:
+            code = folder_problem(values["export_dir"], must_be_writable=True)
+            if not code and _inside(Path(values["export_dir"]), config.PROJECTS_DIR):
+                # data/projects is the authoritative store; copies must go elsewhere.
+                code = "inside_projects"
+            if code:
+                errors.append({"field": "export_dir", "code": code})
+        if values["drawing_selection"] not in DRAWING_SELECTION_MODES:
+            errors.append({"field": "drawing_selection", "code": "invalid_choice"})
+        if values["sam_device"] not in SAM_DEVICES:
+            errors.append({"field": "sam_device", "code": "invalid_choice"})
+        if errors:
+            raise SettingsValidationError(errors)
+        return replace(current, **values)
+
+    def save(self, settings: AppSettings) -> AppSettings:
+        with self._lock:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            data = json.dumps(asdict(settings), indent=2, ensure_ascii=False)
+            with tempfile.NamedTemporaryFile(
+                "w", delete=False, dir=str(self._path.parent), suffix=".tmp", encoding="utf-8"
+            ) as tmp:
+                tmp.write(data)
+                tmp_path = Path(tmp.name)
+            try:
+                os.replace(tmp_path, self._path)
+            finally:
+                tmp_path.unlink(missing_ok=True)
+            self._settings = settings
+            self.load_error = ""
+            return settings
