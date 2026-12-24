@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from app.routers._operator_guard import require_operator_lock
-from app.schemas.models import AcceptMaskRequest, PrepareEmbeddingRequest, PredictRequest, RegisterCaptureImageRequest
+from app.schemas.models import AcceptMaskRequest, AutoOutlineRequest, PrepareEmbeddingRequest, PredictRequest, RegisterCaptureImageRequest
 from app.state import contour_service, sam_service
 
 router = APIRouter(prefix="/api/sam", tags=["sam"])
@@ -83,6 +83,15 @@ def predict(req: PredictRequest, _token: str = Depends(require_operator_lock)) -
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return out
+
+
+@router.post("/auto-outline")
+def auto_outline(req: AutoOutlineRequest, _token: str = Depends(require_operator_lock)) -> dict[str, object]:
+    """Outline the part in the middle of a prepared capture without clicks."""
+    try:
+        return sam_service.auto_outline(req.capture_id, req.request_id)
+    except (KeyError, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/accept")

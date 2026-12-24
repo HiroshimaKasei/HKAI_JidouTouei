@@ -67,6 +67,18 @@ describe("DrawingPicker", () => {
     expect(screen.getByRole("button", { name: "開く" })).toBeDisabled();
   });
 
+  it("explains problems with Google Drive in the operator's language", async () => {
+    vi.mocked(listDrawings).mockRejectedValue(new ApiError(503, "google:reconnect"));
+    const view = render(<DrawingPicker language="ja" onClose={vi.fn()} onOpen={vi.fn()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Google のサインインが切れました");
+    view.unmount();
+    vi.mocked(listDrawings).mockResolvedValue({ drawings: [drawing("HK-1001")], truncated: false });
+    render(<DrawingPicker language="en" onClose={vi.fn()} onOpen={vi.fn().mockRejectedValue(new ApiError(404, "google:not_found"))} />);
+    fireEvent.click(await screen.findByRole("radio", { name: "HK-1001" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Load failed: Not found in Drive.");
+  });
+
   it("distinguishes an empty folder from a search with no match and closes with Escape", async () => {
     vi.mocked(listDrawings).mockResolvedValue({ drawings: [], truncated: false });
     const onClose = vi.fn();

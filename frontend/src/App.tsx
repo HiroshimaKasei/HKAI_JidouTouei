@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import companyLogo from "./assets/hiroshima-kasei.png";
 import {
   acceptMask,
+  autoOutline,
   capture,
   clearTestImage,
   drawingFileUrl,
@@ -13,6 +14,7 @@ import {
   getSettings,
   importProject,
   loadProject,
+  openDriveProject,
   prepareEmbedding,
   predictMask,
   registerCaptureFile,
@@ -26,10 +28,11 @@ import {
 } from "./api";
 import { CameraPanel } from "./components/CameraPanel";
 import { DrawingPicker } from "./components/DrawingPicker";
+import { DriveUploadStatus } from "./components/DriveUploadStatus";
 import { InspectionInspector } from "./components/InspectionInspector";
 import { PdfOverlayPanel, sampleColor } from "./components/PdfOverlayPanel";
 import { ProjectPicker } from "./components/ProjectPicker";
-import { SegmentationControls } from "./components/SegmentationControls";
+import { SegmentationControls, type OutlineState } from "./components/SegmentationControls";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { translateStatus, useLocale } from "./i18n";
 import { useTheme } from "./theme";
@@ -86,6 +89,10 @@ function sampleFileUrl(projectId: string, sampleId: string, fileName: string): s
   return resolveApiPath(`/api/project/${projectId}/samples/${sampleId}/${fileName}`);
 }
 
+function fileStem(name: string): string {
+  return name.replace(/\.[^.]*$/, "");
+}
+
 function makeProjectId(): string {
   const timestamp = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
   return `project_${timestamp}_${crypto.randomUUID().slice(0, 8)}`;
@@ -120,6 +127,9 @@ export function App() {
   const [maskPreviewHex, setMaskPreviewHex] = useState("");
   const [isPredicting, setIsPredicting] = useState(false);
   const [hasLatestPrediction, setHasLatestPrediction] = useState(false);
+  const [outline, setOutline] = useState<OutlineState>("");
+  // The prompts that came with an automatic outline: their masks are already here.
+  const outlinedPromptsRef = useRef<PromptPoint[] | null>(null);
 
   const [samples, setSamples] = useState<SampleData[]>([]);
   const [selectedSampleId, setSelectedSampleId] = useState<string | null>(null);
@@ -136,6 +146,8 @@ export function App() {
   const [historyVersion, setHistoryVersion] = useState(0);
   const [artifacts, setArtifacts] = useState<{ pdf: string; archive: string } | null>(null);
   const [saveError, setSaveError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [uploadsQueued, setUploadsQueued] = useState(0);
   const [isImporting, setIsImporting] = useState(false);
   const saveInFlightRef = useRef(false);
   const projectRevisionRef = useRef(0);
@@ -161,6 +173,8 @@ export function App() {
   const previousViewportWidthRef = useRef(window.innerWidth);
 
   const projectIdRef = useRef(makeProjectId());
+  // Where the drawing came from: its name makes the files in Drive recognisable.
+  const drawingRef = useRef({ name: "", driveFileId: "" });
 
   function markDirty() {
     projectRevisionRef.current += 1;
@@ -379,6 +393,7 @@ export function App() {
     setCandidateMasks([]);
     setCandidateScores([]);
     setSelectedCandidateIndex(0);
+    setOutline("");
     if (clearMask) {
       setMaskPreviewHex("");
     }
@@ -434,9 +449,10 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!captureId || !segReady) {
+    if (!captureId || !segReady || prompts === outlinedPromptsRef.current) {
       return;
     }
+    setOutline("");
     const posCount = prompts.filter((p) => p.label === 1).length;
     if (posCount === 0) {
       invalidatePredictions();
@@ -506,12 +522,14 @@ export function App() {
       return false;
     }
     const fetched = await fetchFileAsFile(drawingFileUrl(drawing.path), drawing.file_name);
-    startInspection(new File([fetched], drawing.file_name, { type: "application/pdf" }));
+    const fromDrive = appSettings?.settings.drawing_source === "google";
+    startInspection(new File([fetched], drawing.file_name, { type: "application/pdf" }), fromDrive ? drawing.path : "");
     return true;
   }
 
-  function startInspection(file: File) {
+  function startInspection(file: File, driveFileId = "") {
     projectIdRef.current = makeProjectId();
+    drawingRef.current = { name: fileStem(file.name), driveFileId };
     usedSampleIdsRef.current = new Set();
     clearHistory();
     resetActiveSegmentation();
@@ -523,6 +541,7 @@ export function App() {
     setStatusText(`Loaded PDF: ${file.name} (new inspection)`);
     markDirty();
     setSaveError("");
+    setNotice("");
     setPdfFile(file);
     setPdfSource(file);
     setSelectedPage(1);
@@ -551,6 +570,8 @@ export function App() {
     try {
       const cap = await capture();
       if (epoch !== captureEpochRef.current) return;
+      // Clicks on the new picture have to wait for its own embedding.
+      setSegReady(false);
       setCaptureId(cap.capture_id);
       setFrozenSize({ width: cap.width, height: cap.height });
       setFrozenFlattened(cap.flattened ?? null);
@@ -563,17 +584,75 @@ export function App() {
 
       setGpuStatus(samDevice === "cuda" ? "SAM: GPU Loading" : "SAM: CPU Loading");
 
+      const outlining = Boolean(appSettings?.settings.auto_outline);
+      if (outlining) {
+        setIsPredicting(true);
+        setOutline("running");
+        setStatusText("Running SAM inference...");
+      }
       const prep = (await prepareEmbedding(cap.capture_id)) as { prepare_ms?: number } | void;
       if (epoch !== captureEpochRef.current) return;
+      if (outlining) {
+        await outlineAutomatically(cap.capture_id, epoch);
+        return;
+      }
       setSegReady(true);
       const prepMs = prep && typeof prep === "object" ? prep.prepare_ms : undefined;
       setStatusText(prepMs ? `Capture frozen. Add SAM prompts. Embedding: ${prepMs.toFixed(0)} ms` : "Capture frozen. Add SAM prompts.");
       setGpuStatus(samDevice === "cuda" ? "SAM: GPU Ready" : "SAM: CPU Ready");
     } catch (err) {
       if (epoch !== captureEpochRef.current) return;
+      setIsPredicting(false);
+      setOutline("");
       setStatusText(`Capture error: ${(err as Error).message}`);
       setGpuStatus(samDevice === "cuda" ? `SAM: GPU Error (${(err as Error).message})` : `SAM: CPU Error (${(err as Error).message})`);
     }
+  }
+
+  // Finds the part and shows its outline. It is only a proposal: the operator still
+  // accepts it, and a click corrects it like any other prediction.
+  async function outlineAutomatically(id: string, epoch: number) {
+    const requestId = ++requestCounterRef.current;
+    const token = ++predictTokenRef.current;
+    activePredictTokenRef.current = token;
+    setIsPredicting(true);
+    setHasLatestPrediction(false);
+    setOutline("running");
+    setStatusText("Running SAM inference...");
+    setGpuStatus(samDevice === "cuda" ? "SAM: GPU Processing" : "SAM: CPU Processing");
+    // A click or another capture meanwhile takes precedence over this answer.
+    const outdated = () => epoch !== captureEpochRef.current || activePredictTokenRef.current !== token;
+    try {
+      const answer = await autoOutline(id, requestId);
+      if (outdated()) return;
+      const index = Math.max(0, answer.best_index);
+      const found = answer.masks.length > 0;
+      latestAcceptedRequestIdRef.current = answer.request_id;
+      outlinedPromptsRef.current = answer.points;
+      setPrompts(answer.points);
+      setCandidateMasks(answer.masks);
+      setCandidateScores(answer.scores);
+      setSelectedCandidateIndex(index);
+      setMaskPreviewHex(answer.masks[index] ?? "");
+      setHasLatestPrediction(found);
+      setOutline(answer.outcome);
+      setStatusText(found ? "Outlined automatically" : "Capture frozen. Click the part");
+      setGpuStatus(samDevice === "cuda" ? "SAM: GPU Ready" : "SAM: CPU Ready");
+    } catch (err) {
+      if (outdated()) return;
+      // Clicking still works, so this is not a dead end.
+      const none: PromptPoint[] = [];
+      outlinedPromptsRef.current = none;
+      setPrompts(none);
+      setCandidateMasks([]);
+      setCandidateScores([]);
+      setMaskPreviewHex("");
+      setOutline("failed");
+      setStatusText(`SAM error: ${(err as Error).message}`);
+      setGpuStatus(samDevice === "cuda" ? "SAM: GPU Idle" : "SAM: CPU Idle");
+    }
+    setIsPredicting(false);
+    setSegReady(true);
   }
 
   function onAddPrompt(p: PromptPoint) {
@@ -775,6 +854,8 @@ export function App() {
           selected_page: savedPage,
           overlay_scale: savedScale,
           samples: savedSamples,
+          project_name: drawingRef.current.name,
+          source_drive_file_id: drawingRef.current.driveFileId,
         },
         savedPdf ?? undefined
       );
@@ -793,6 +874,9 @@ export function App() {
       } else if (exportCopy && (exportCopy.status === "failed" || exportCopy.status === "partial")) {
         setSaveError(`${t("exportCopyFailed")}: ${exportCopy.failed.join(", ")}${exportCopy.error ? ` (${exportCopy.error})` : ""}`);
       }
+      const googleUpload = result?.artifacts?.google_upload?.status;
+      if (googleUpload === "queued") setUploadsQueued((count) => count + 1);
+      if (googleUpload === "failed") setSaveError(t("uploadQueueFailed"));
       const copied = exportCopy?.status === "copied" ? " (copied to the copy-to folder)" : "";
       setStatusText(current ? `Project saved: ${projectId}${copied}` : t("olderRevisionSaved"));
     } catch (err) {
@@ -822,13 +906,26 @@ export function App() {
   }
 
   async function onLoadProject(pick: string): Promise<boolean> {
-      if (saveInFlightRef.current) return false;
-      if (!confirmDiscardIfDirty("loadAnother")) {
-        return false;
-      }
+      if (saveInFlightRef.current || !confirmDiscardIfDirty("loadAnother")) return false;
+      await showProject(pick);
+      return true;
+  }
+
+  // A project file in Drive first comes to the main PC; from there it is an ordinary project.
+  async function onLoadDriveProject(fileId: string): Promise<boolean> {
+    if (saveInFlightRef.current || !confirmDiscardIfDirty("loadAnother")) return false;
+    const opened = await openDriveProject(fileId);
+    await showProject(opened.project_id);
+    if (opened.result === "local_newer") setNotice(t("driveOpenedLocalNewer"));
+    if (opened.result === "copy") setNotice(t("driveOpenedCopy"));
+    return true;
+  }
+
+  async function showProject(pick: string): Promise<void> {
       const proj = await loadProject(pick);
       resetActiveSegmentation();
       projectIdRef.current = proj.project_id;
+      drawingRef.current = { name: proj.project_name ?? "", driveFileId: proj.source_drive_file_id ?? "" };
       setSelectedPage(proj.selected_page);
       setOverlayScale(proj.overlay_scale);
       overlayScaleRef.current = proj.overlay_scale;
@@ -874,8 +971,8 @@ export function App() {
       markClean();
       setArtifacts(null);
       setSaveError("");
+      setNotice("");
       setStatusText(`Loaded project ${pick}`);
-      return true;
   }
 
   const hasSegCandidates = candidateMasks.length > 0;
@@ -888,7 +985,8 @@ export function App() {
   const renderedPanelWidths = useMemo(() => clampPanelWidths(panelWidths.camera, panelWidths.pdf), [panelWidths, viewportWidth]);
   const compactLayout = viewportWidth <= COMPACT_WIDTH;
   const drawingSelection = appSettings?.settings.drawing_selection ?? "upload";
-  const folderPickEnabled = Boolean(appSettings?.folders.drawings.configured) && drawingSelection !== "upload";
+  const drawingFolder = appSettings?.settings.drawing_source === "google" ? appSettings.folders.google_drawings : appSettings?.folders.drawings;
+  const folderPickEnabled = Boolean(drawingFolder?.configured) && drawingSelection !== "upload";
   const uploadEnabled = !folderPickEnabled || drawingSelection !== "folder";
   const hasActiveSegmentation = Boolean(captureId || frozenImageHex || prompts.length || isPredicting || segReady);
   const operationalError = /^(Startup error:|SAM error:|Capture error:|Accept error:|Redo setup failed:)/.test(statusText)
@@ -908,6 +1006,7 @@ export function App() {
           <div className="save-group">
             <button onClick={onSaveProject} disabled={isSaving}>{t(isSaving ? "saving" : "save")}</button>
             <span className={isDirty ? "save-state pending" : "save-state"} role="status">{t(isSaving ? "saving" : isDirty ? "unsaved" : "saved")}</span>
+            <DriveUploadStatus language={language} projectId={projectIdRef.current} saves={uploadsQueued} dirty={isDirty} />
           </div>
           {artifacts?.pdf ? <a className="action-btn" href={resolveApiPath(artifacts.pdf)} download={`${projectIdRef.current}.pdf`}>{t("downloadPdf")}</a> : null}
           {artifacts?.archive ? <a className="action-btn" href={resolveApiPath(artifacts.archive)} download={`${projectIdRef.current}.hkai`}>{t("downloadArchive")}</a> : null}
@@ -944,6 +1043,7 @@ export function App() {
           </button>
         </div>
       </header>
+      {notice ? <div className="operation-error notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")}>{t("dismiss")}</button></div> : null}
       {saveError || operationalError ? <div className="operation-error" role="alert"><span>{saveError || operationalError}</span><button onClick={() => { setSaveError(""); if (operationalError) setStatusText("Ready"); }}>{t("dismiss")}</button></div> : null}
 
       <main className={compactLayout ? "layout-grid compact-layout" : "layout-grid"} style={{ "--camera-pane-width": `${renderedPanelWidths.camera}px`, "--pdf-pane-width": `${renderedPanelWidths.pdf}px` } as React.CSSProperties}>
@@ -957,6 +1057,7 @@ export function App() {
             cameraStatus={cameraStatus}
             frozenFlattened={frozenFlattened}
             segmentationReady={segReady}
+            outlinesItself={Boolean(appSettings?.settings.auto_outline)}
             onAddPoint={onAddPrompt}
             onOpenImage={onOpenImage}
             onReturnToLive={onReturnToLive}
@@ -966,6 +1067,7 @@ export function App() {
             <SegmentationControls
               language={language} hasCapture={Boolean(captureId)} prompts={prompts.length} isPredicting={isPredicting} hasSegCandidates={hasSegCandidates} hasLatestPrediction={hasLatestPrediction}
               candidateScores={candidateScores} selectedCandidateIndex={selectedCandidateIndex} selectedMaskDataUrl={selectedMaskDataUrl}
+              outline={outline} onOutline={appSettings?.settings.auto_outline && captureId && segReady ? () => void outlineAutomatically(captureId, captureEpochRef.current) : undefined}
               onUndoPrompt={onUndoPrompt} onResetPrompts={onResetPrompts} onRedoSegmentation={onRedoSegmentation} onAcceptMask={onAcceptMask} onCancelSegmentation={onCancelSegmentation}
               onSelectCandidate={(index) => { setSelectedCandidateIndex(index); setMaskPreviewHex(candidateMasks[index] ?? ""); }}
             />
@@ -1011,7 +1113,7 @@ export function App() {
         <span aria-live="polite">{translateStatus(language, statusText)}</span>
         <span>{translateStatus(language, gpuStatus)}{samModelLabel ? ` · ${samModelLabel}` : ""}</span>
       </footer>
-      {projectPickerOpen ? <ProjectPicker language={language} onClose={() => setProjectPickerOpen(false)} onLoad={onLoadProject} /> : null}
+      {projectPickerOpen ? <ProjectPicker language={language} onClose={() => setProjectPickerOpen(false)} onLoad={onLoadProject} onLoadDrive={appSettings?.folders.google_export?.configured ? onLoadDriveProject : undefined} /> : null}
       {drawingPickerOpen ? <DrawingPicker language={language} onClose={() => setDrawingPickerOpen(false)} onOpen={onOpenDrawing} /> : null}
       {settingsOpen ? <SettingsDialog language={language} hasActiveSegmentation={hasActiveSegmentation} hasSamples={samples.length > 0} onClose={() => setSettingsOpen(false)} onSaved={onSettingsSaved} onCalibrationClosed={onCalibrationClosed} /> : null}
     </div>

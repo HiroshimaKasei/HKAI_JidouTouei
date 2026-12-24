@@ -3,22 +3,30 @@ import { useEffect, useState } from "react";
 import {
   browseFolders,
   getCalibration,
+  getGoogleStatus,
   getSettings,
+  getUploads,
+  retryUploads,
   saveSettings,
   SettingsValidationError,
   type CalibrationStatus,
   type DrawingSelection,
   type FolderListing,
   type FolderState,
+  type GoogleStatus,
   type SamDevice,
   type SamModelInfo,
   type SettingsInfo,
   type SettingsValues,
+  type UploadStatus,
 } from "../api";
 import { flatteningProblem } from "../calibrationText";
+import { googleMessage } from "../googleText";
 import { useModalDialog } from "../hooks/useModalDialog";
 import { translate, type Language, type TranslationKey } from "../i18n";
 import { CalibrationDialog } from "./CalibrationDialog";
+import { DriveFolderField } from "./DriveFolderField";
+import { GoogleConnection } from "./GoogleConnection";
 
 type Props = {
   language: Language;
@@ -104,6 +112,8 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
   const [browsing, setBrowsing] = useState<FolderField | null>(null);
   const [calibration, setCalibration] = useState<CalibrationStatus | null>(null);
   const [calibrating, setCalibrating] = useState(false);
+  const [google, setGoogle] = useState<GoogleStatus | null>(null);
+  const [uploads, setUploads] = useState<UploadStatus | null>(null);
   const { dialogRef, onKeyDown } = useModalDialog(onClose, saving);
   const t = (key: TranslationKey) => translate(language, key);
   const editable = Boolean(info?.editable);
@@ -127,6 +137,25 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
     void getCalibration().then((loaded) => { if (active) setCalibration(loaded); }).catch(() => undefined);
     return () => { active = false; };
   }, [calibrating]);
+
+  const googleState = google?.state;
+  useEffect(() => {
+    let active = true;
+    void getGoogleStatus().then((loaded) => { if (active) setGoogle(loaded); }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    // Signing in sends what was waiting, so look again when that changes.
+    void getUploads().then((loaded) => { if (active) setUploads(loaded); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [googleState]);
+
+  function errorMessage(code: string): string {
+    if (code.startsWith("google_")) return googleMessage(language, code.slice("google_".length));
+    return t(ERROR_KEYS[code] ?? "errInvalidChoice");
+  }
 
   function update(patch: Partial<SettingsValues>) {
     setForm((current) => (current ? { ...current, ...patch } : current));
@@ -153,7 +182,7 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
       onClose();
     } catch (err) {
       if (err instanceof SettingsValidationError) {
-        setFieldErrors(Object.fromEntries(err.errors.map((item) => [item.field, t(ERROR_KEYS[item.code] ?? "errInvalidChoice")])));
+        setFieldErrors(Object.fromEntries(err.errors.map((item) => [item.field, errorMessage(item.code)])));
         setSaveError(t("settingsSaveFailed"));
       } else {
         setSaveError(`${t("settingsSaveFailed")}: ${(err as Error).message}`);
@@ -219,6 +248,34 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
   ];
   const devices: Array<[SamDevice, TranslationKey]> = [["auto", "deviceAuto"], ["cpu", "deviceCpu"], ["cuda", "deviceCuda"]];
 
+  function driveField(kind: "drawings" | "export") {
+    if (!form || !info) return null;
+    const names = kind === "drawings"
+      ? { id: "google_drawings_folder", path: "google_drawings_path" } as const
+      : { id: "google_export_folder", path: "google_export_path" } as const;
+    return (
+      <DriveFolderField language={language} label={kind === "drawings" ? "driveDrawings" : "driveExport"} help={kind === "drawings" ? "driveDrawingsHelp" : "driveExportHelp"}
+        editable={editable} connected={googleState === "connected"} mustBeWritable={kind === "export"} error={fieldErrors[names.id] ?? ""}
+        folderId={form[names.id]} path={form[names.path]} changed={form[names.id] !== info.settings[names.id]}
+        state={kind === "drawings" ? info.folders.google_drawings : info.folders.google_export}
+        onChange={(id, path) => update({ [names.id]: id, [names.path]: path })} />
+    );
+  }
+
+  function pendingUploads() {
+    if (!uploads) return null;
+    const { waiting, uploading, blocked, failed } = uploads.counts;
+    const stuck = uploads.items.find((item) => item.code);
+    if (waiting + uploading + blocked + failed === 0) return null;
+    return (
+      <div className="settings-field settings-inline" role="status">
+        <span className={blocked + failed > 0 ? "status-chip bad" : "status-chip"}>{t("uploadPending").replace("{count}", String(waiting + uploading + blocked + failed))}</span>
+        {stuck ? <span className="hint inline">{googleMessage(language, stuck.code)}</span> : null}
+        <button type="button" onClick={() => void retryUploads().then(setUploads).catch((err: Error) => setSaveError(err.message))}>{t("uploadRetry")}</button>
+      </div>
+    );
+  }
+
   function calibrationSummary() {
     if (!calibration) return null;
     const { lens, plate, flattening } = calibration;
@@ -248,9 +305,22 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
             {!editable ? <p className="settings-notice" role="note">{t("settingsMainPcOnly")}</p> : null}
             {info.load_error ? <p className="settings-notice warn" role="alert">{t("settingsFileUnreadable")}</p> : null}
 
+            <GoogleConnection language={language} editable={editable} status={google} onStatus={setGoogle} />
+
             <section className="settings-section" aria-labelledby="settings-drawings">
               <h3 id="settings-drawings">{t("drawingsSection")}</h3>
-              {folderRow("drawings_dir", "drawingsFolder", "drawingsFolderHelp", info.folders.drawings)}
+              <fieldset className="settings-field" disabled={!editable}>
+                <legend className="settings-label">{t("drawingSource")}</legend>
+                <div className="settings-inline">
+                  {([["local", "sourceLocal"], ["google", "sourceGoogle"]] as const).map(([value, label]) => (
+                    <label className="settings-choice" key={value}>
+                      <input type="radio" name="drawing-source" checked={form.drawing_source === value} onChange={() => update({ drawing_source: value })} />
+                      <span>{t(label)}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              {form.drawing_source === "google" ? driveField("drawings") : folderRow("drawings_dir", "drawingsFolder", "drawingsFolderHelp", info.folders.drawings)}
               <fieldset className="settings-field" disabled={!editable}>
                 <legend className="settings-label">{t("partSelection")}</legend>
                 {selections.map(([value, label]) => (
@@ -259,7 +329,7 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                     <span>{t(label)}</span>
                   </label>
                 ))}
-                {editable && !form.drawings_dir.trim() && form.drawing_selection !== "upload" ? <p className="hint">{t("selectionNeedsFolder")}</p> : null}
+                {editable && !(form.drawing_source === "google" ? form.google_drawings_folder : form.drawings_dir.trim()) && form.drawing_selection !== "upload" ? <p className="hint">{t("selectionNeedsFolder")}</p> : null}
               </fieldset>
             </section>
 
@@ -270,6 +340,8 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                 {info.storage ? <code className="path-text">{info.storage.projects_dir}</code> : <span className="hint inline">{t("hiddenOnLan")}</span>}
                 <p className="hint">{t("localStoreHelp")}</p>
               </div>
+              {driveField("export")}
+              {pendingUploads()}
               {folderRow("export_dir", "exportFolder", "exportFolderHelp", info.folders.export)}
               <fieldset className="settings-field" disabled={!editable}>
                 <legend className="settings-label">{t("exportWhat")}</legend>
@@ -295,9 +367,16 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
 
             <section className="settings-section" aria-labelledby="settings-sam">
               <h3 id="settings-sam">{t("samSection")}</h3>
-              <p className="hint">{t("samModelHelp")}</p>
+              <div className="settings-field">
+                <label className="settings-choice">
+                  <input type="checkbox" checked={form.auto_outline} disabled={!editable} aria-describedby="settings-auto-outline-help" onChange={(event) => update({ auto_outline: event.target.checked })} />
+                  <span className="settings-strong">{t("autoOutline")}</span>
+                </label>
+                <p className="hint" id="settings-auto-outline-help">{t("autoOutlineHelp")}</p>
+              </div>
               <fieldset className="settings-field" disabled={!editable}>
                 <legend className="settings-label">{t("samModel")}</legend>
+                <p className="hint">{t("samModelHelp")}</p>
                 {info.sam.models.map((model) => {
                   const current = info.settings.sam_model === model.id;
                   return (

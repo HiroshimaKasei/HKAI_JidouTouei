@@ -26,6 +26,27 @@ def isolated_settings(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_google(tmp_path, monkeypatch, isolated_settings):
+    """Never let a test use the workstation's Google account or reach the internet."""
+    import httpx
+
+    import app.state
+    from app.services.google_account import GoogleAccount
+    from app.services.google_services import GoogleServices, upload_target
+
+    def refuse(request):
+        raise AssertionError(f"unexpected Google request: {request.method} {request.url}")
+
+    root = tmp_path / "isolated-google"
+    account = GoogleAccount(root, httpx.Client(transport=httpx.MockTransport(refuse)))
+    services = GoogleServices(lambda: upload_target(isolated_settings.get()), app.state.project_service.project_dir,
+                              account, root, background=False)
+    monkeypatch.setattr("app.state.google", services)
+    monkeypatch.setattr("app.config.GOOGLE_DIR", root)
+    return services
+
+
+@pytest.fixture(autouse=True)
 def isolated_calibration(tmp_path, monkeypatch):
     """Never let a test read or replace the workstation's real data/calibration."""
     import app.state

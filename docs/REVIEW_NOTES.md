@@ -27,18 +27,35 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 - Backend: `/api/project/import`, `/result.pdf`, `/{id}.hkai` exist. `.hkai` archive creation/import and SHA checksums implemented.
 - Local project IDs can be searched in the picker; `.hkai` import and downloads are exposed. A local save does not itself guarantee a PDF exists.
 
-## P1: Google Drive and security features missing
+## P1: No user authentication
 
-- No implemented OAuth, admin-only Settings, Shared Drive browser, persistent upload queue or conflict management. The backend CIDR gate and browser operator lease are not authentication. Plan a security review before exposing company drawings broadly or adding Google credentials.
+- The backend CIDR gate and browser operator lease are not authentication. With Google Drive connected, everybody on the allowed network can list and open the drawings in the chosen folder and the projects in the results folder through this app. Plan a security review before widening the network ranges.
+
+## Google Drive (added)
+
+- **Never run against the real Google.** All tests use the simulated service in `backend/tests/fake_google.py`, written from Google's documentation. Still to confirm with a real account: the loopback redirect with a path (`/api/google/callback`), a shared drive, a large upload, sign-in expiry, and the wording of Google's own error reasons.
+- The full `drive` scope is broad. Google's documentation does not say that `drive.file` may create files in an existing folder that the app did not create, so the narrower scope was not used. Google classes `drive` as restricted; an *Internal* client is expected to need no verification, but Workspace administrators can block it.
+- Refresh tokens end when unused for 6 months, when the account's access is withdrawn, or after 7 days with an *External* client in testing. The app then says so and keeps results in the queue.
+- The token is protected with DPAPI for the Windows user that runs the server. Any program running as that user can read it.
+- Somebody who opens and saves the same project on two PCs gets two files: conflicts are kept apart, not merged. Shortcuts in Drive are ignored. Listings are cached for 60 s.
+
+## Automatic outline (added)
+
+- Measured on 85 synthetic pictures (2048×3072) on CPU, with the final code and both SAM ViT-B and SAM 2.1 Tiny. Plain set (49 scenes): 48 reported as found, 1 marked unsure. Harder set (36 scenes with frames, grids, brushed ground, reflections, two-tone parts and cut-off parts): 25 found, 5 unsure, 1 at the edge, 5 not found because the part had been pushed out of the middle. Over the 73 found outlines the IoU was at least 0.958 with ViT-B and 0.974 with Tiny (median 0.987 and 0.985), and 95 % of the outline was within 5 px and 8 px in the worst case. It adds about 0.8 s to a capture with ViT-B.
+- `FIT_MARGIN` was first 0.05. With ViT-B that accepted two thin seals with a piece missing (up to 29 px) as "found", because SAM scored those masks slightly higher. Values from 0.005 to 0.02 gave the right mask for every picture; it is now 0.01, with a regression test.
+- A false pinhole of about 20 px can stay inside an outline that is reported as found (seen with weak contrast). The limit is deliberately not higher, because real small holes would be filled in silently.
+- **No real camera picture was available.** Real shadows, the plate's own markings, and rubber parts with soft edges have to be tried on the line before operators rely on it.
+- The finder was tuned on these same pictures, so real results will be somewhat worse than these numbers.
+- An outline can look right and still be a few pixels off. Nothing here measures dimensions.
 
 ## Settings, drawing folder and SAM model selection (added)
 
 - Settings are stored in `data/settings.json` and can be changed only from a browser on the main PC that holds the operator lock. This is a loopback check, not authentication: anyone at the main PC can change them, and a reverse proxy on the main PC would make every client look local.
-- The drawing and copy-to folders work with Google Drive for desktop but are not Drive integration. The copy-to step overwrites `<project_id>.pdf` / `<project_id>.hkai` on each save and cannot detect a sync conflict or an offline Drive that still exposes its folder.
+- The drawing and copy-to folders on this PC also work with Google Drive for desktop, independently of the Google sign-in. The copy-to step overwrites `<project_id>.pdf` / `<project_id>.hkai` on each save and cannot detect a sync conflict or an offline Drive that still exposes its folder.
 - Drawing search walks the folder on every query (capped at 20,000 PDFs, 200 results). A very large or slow Drive folder may need an index later.
 - SAM 2.1 Tiny ran for real on the development PC (native Windows, CPU, `sam2` commit `2b90b9f`): on a synthetic 2048×3072 image an embedding took about 1.1 s against about 4.5 s for SAM ViT-B, prediction about 70 ms, with matching masks on simple dark-on-light shapes. That is a speed and wiring check, not evidence about real camera shadows. Small, Base+ and Large, CUDA, and the factory PC are unverified. The adapter relies on private `SAM2ImagePredictor` attributes (`_features`, `_orig_hw`) to cache embeddings per capture, so re-run the real-model test after upgrading `sam2`. Meta documents SAM 2 for GPU/WSL; native Windows CPU worked here but is not a supported configuration upstream.
 - Network values (port, allowed IP ranges, lock timeout) are shown read-only; they still come from environment variables.
-- The operator guide describes Settings, Choose Drawing and camera calibration; its wording has not been reviewed by an operator.
+- The operator guide describes Settings, Choose Drawing, camera calibration, Google Drive and the automatic outline; its wording has not been reviewed by an operator.
 
 ## P2: Camera input and hardware checks
 

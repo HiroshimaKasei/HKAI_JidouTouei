@@ -21,6 +21,11 @@ class PredictRequest(BaseModel):
     request_id: int = 0
 
 
+class AutoOutlineRequest(BaseModel):
+    capture_id: str
+    request_id: int = 0
+
+
 class AcceptMaskRequest(BaseModel):
     capture_id: str
     request_id: int
@@ -82,3 +87,5 @@ class LoadProjectResponse(BaseModel):
     overlay_scale: float
     source_pdf_url: str
     samples: list[SaveSamplePayload]
+    project_name: str = ""
+    source_drive_file_id: str = ""

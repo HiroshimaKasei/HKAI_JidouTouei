@@ -13,6 +13,7 @@ from app import config
 from app.services.sam_models import DEFAULT_SAM_MODEL
 
 DRAWING_SELECTION_MODES = ("both", "folder", "upload")
+DRAWING_SOURCES = ("local", "google")
 SAM_DEVICES = ("auto", "cpu", "cuda")
 
 
@@ -25,9 +26,10 @@ def _env_sam_device() -> str:
 class AppSettings:
     """Workstation settings kept on the main PC in data/settings.json.
 
-    Folder values are plain folders on the main PC. A folder synced by Google
-    Drive for desktop works, but this application never talks to Google Drive
-    itself and cannot confirm that a sync has finished.
+    `drawings_dir` and `export_dir` are plain folders on the main PC. A folder
+    synced by Google Drive for desktop works there, but the application cannot
+    confirm that such a sync has finished. The `google_*` values are Drive folder
+    IDs reached with the signed-in account; the paths are only for display.
     """
 
     drawings_dir: str = ""
@@ -37,6 +39,13 @@ class AppSettings:
     drawing_selection: str = "both"
     sam_model: str = DEFAULT_SAM_MODEL
     sam_device: str = "auto"
+    # Outline the part in the middle of the picture right after a capture.
+    auto_outline: bool = True
+    drawing_source: str = "local"
+    google_drawings_folder: str = ""
+    google_drawings_path: str = ""
+    google_export_folder: str = ""
+    google_export_path: str = ""
 
 
 class SettingsValidationError(ValueError):
@@ -120,6 +129,8 @@ class SettingsService:
             values["drawing_selection"] = defaults.drawing_selection
         if values["sam_device"] not in SAM_DEVICES:
             values["sam_device"] = defaults.sam_device
+        if values["drawing_source"] not in DRAWING_SOURCES:
+            values["drawing_source"] = defaults.drawing_source
         return AppSettings(**values)
 
     def get(self) -> AppSettings:
@@ -154,6 +165,8 @@ class SettingsService:
                 errors.append({"field": "export_dir", "code": code})
         if values["drawing_selection"] not in DRAWING_SELECTION_MODES:
             errors.append({"field": "drawing_selection", "code": "invalid_choice"})
+        if values["drawing_source"] not in DRAWING_SOURCES:
+            errors.append({"field": "drawing_source", "code": "invalid_choice"})
         if values["sam_device"] not in SAM_DEVICES:
             errors.append({"field": "sam_device", "code": "invalid_choice"})
         if errors:

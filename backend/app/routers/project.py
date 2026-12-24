@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import Field, ValidationError
 
+from app import state as app_state
 from app.routers._operator_guard import require_operator_lock
 from app.schemas.models import LoadProjectResponse, SaveProjectPayload
 from app.services.pdf_export_service import PdfExportService
@@ -119,6 +120,14 @@ def _copy_to_export_folder(project_id: str, pdir: Path, has_result_pdf: bool) ->
         return {"status": "failed", "files": [], "failed": [f"{project_id}{suffix}" for suffix in sources],
                 "error": "The export folder is not available"}
     return copy_artifacts(Path(settings.export_dir), project_id, sources)
+
+
+def _queue_google_upload(project_id: str) -> dict[str, str]:
+    """After the local commit, like the folder copy: it can never undo a finished save."""
+    try:
+        return {"status": app_state.google.uploads.enqueue(project_id)}
+    except OSError:
+        return {"status": "failed"}
 
 
 @router.post("/save")
@@ -251,6 +260,7 @@ async def _save_validated_project(
         archive_path = project_service.create_archive(project_id, project_dir=staging)
         project_service.commit_staged_project(project_id, staging, transaction, preserve_backup=bool(export_error))
     export_copy = _copy_to_export_folder(project_id, pdir, result_status == "ready")
+    google_upload = _queue_google_upload(project_id)
     return {
         "ok": True,
         "result_pdf_url": f"/api/project/{project_id}/result.pdf" if result_status == "ready" else "",
@@ -261,6 +271,7 @@ async def _save_validated_project(
             "result_pdf": {"status": result_status, "error": export_error},
             "archive": {"status": "ready", "error": ""},
             "export_copy": export_copy,
+            "google_upload": google_upload,
         },
     }
 
@@ -280,6 +291,8 @@ def load_project(project_id: str) -> LoadProjectWithReservedSamples:
         overlay_scale=payload.get("overlay_scale", 1.0),
         source_pdf_url=f"/api/project/{project_id}/source.pdf",
         samples=payload.get("samples", []),
+        project_name=payload.get("project_name", ""),
+        source_drive_file_id=payload.get("source_drive_file_id", ""),
         reserved_sample_ids=sorted(reserved_ids),
     )
 

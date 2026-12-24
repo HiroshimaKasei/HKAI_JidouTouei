@@ -4,7 +4,7 @@
 
 ## はじめに ｜ 日本語の操作手順書
 
-**[図でわかる操作手順書（PDF・全8ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
+**[図でわかる操作手順書（PDF・全9ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
 
 | やりたいこと | ページ |
 |---|---|
@@ -33,11 +33,25 @@ The current UI uses **Camera | PDF Overlay | Inspector** resizable panels. Langu
 - Undo/redo for sample editing and numeric placement in display pixels. Hidden samples remain editable but are omitted from PDF output; their contour DXF is retained.
 - Single active operator lease; LAN allowlist; one-click Windows daily launch.
 - Settings dialog, changeable only on the main PC: drawing folder with search by part number, copy-to folder for saved results, SAM model and compute device. Both folders can be Google Drive for desktop folders; that program does the syncing, not this app.
+- Google Drive after signing in with a Google account on the main PC: pick drawing PDFs from a Drive folder, send the result PDF and the editable `.hkai` to another one after each save, and open a `.hkai` from Drive again to keep editing. See [Google Drive setup](#google-drive-setup). Tested against a simulated Google only so far.
+- Automatic outline: after a capture the app finds the one part in the middle and proposes its outline; the operator checks it and accepts it, or corrects it with clicks. It can be switched off in Settings. Measured on synthetic pictures only so far.
 - Camera calibration in Settings with the A3 ChArUco board of HKAI_AIKENSA (24×16, `DICT_4X4_250`): first the lens, then the same board on the plate as the reference that flattens and crops every capture. The printable board PDF is on that page. It straightens pictures; it is not a dimensional calibration.
 
 ### Not available yet
 
-Google Drive OAuth, Shared Drive browsing/synchronization, administrator authentication, and a PDF-native coordinate migration. See [Review Notes](docs/REVIEW_NOTES.md).
+Administrator authentication, two-way Drive synchronization, and a PDF-native coordinate migration. See [Review Notes](docs/REVIEW_NOTES.md).
+
+## Google Drive setup
+
+Done once by an administrator, on the main PC:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/) create a project with the company account and enable the **Google Drive API**.
+2. On the OAuth consent screen choose the audience **Internal** (Google Workspace). With *External* in testing, Google ends every sign-in after 7 days.
+3. Under Credentials create an OAuth client ID of the type **Desktop app** and download its JSON file.
+4. In AI自動投影 open 設定 → Google ドライブへの接続, load the JSON file and press **Google でサインイン**. Use an account that can read the drawing folder and add files to the results folder; a shared account is better than a personal one.
+5. Choose the drawing folder and the results folder in the same dialog and save the settings.
+
+Google asks for access to all of Drive, because results are saved into a folder that already exists. The app reads the drawing folder, creates and updates its own files in the results folder, and deletes nothing. The sign-in is stored in `data/google/`, encrypted for the Windows user that runs the server; it does not work for another Windows user or PC. A Workspace administrator may have to allow the client if Drive access is restricted.
 
 ## Hardware and software
 

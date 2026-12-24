@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError, listDrawings, type DrawingEntry } from "../api";
+import { errorText, isGoogleError } from "../googleText";
 import { useModalDialog } from "../hooks/useModalDialog";
 import { translate, type Language } from "../i18n";
 
@@ -43,7 +44,7 @@ export function DrawingPicker({ language, onClose, onOpen }: Props) {
         if (request !== requestRef.current) return;
         setDrawings([]);
         setTruncated(false);
-        setError(err instanceof ApiError && (err.status === 503 || err.status === 404) ? t("drawingFolderUnavailable") : `${t("loadFailed")}: ${err.message}`);
+        setError(isGoogleError(err) ? errorText(language, err) : err instanceof ApiError && (err.status === 503 || err.status === 404) ? t("drawingFolderUnavailable") : `${t("loadFailed")}: ${err.message}`);
       });
     }, drawings === null ? 0 : SEARCH_DELAY_MS);
     return () => window.clearTimeout(handle);
@@ -56,7 +57,7 @@ export function DrawingPicker({ language, onClose, onOpen }: Props) {
     try {
       if (await onOpen(selectedDrawing)) onClose();
     } catch (err) {
-      setError(`${t("loadFailed")}: ${(err as Error).message}`);
+      setError(`${t("loadFailed")}: ${errorText(language, err)}`);
     } finally {
       setOpening(false);
     }

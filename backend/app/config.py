@@ -9,6 +9,7 @@ DATA_DIR = ROOT_DIR / "data"
 PROJECTS_DIR = DATA_DIR / "projects"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 CALIBRATION_DIR = DATA_DIR / "calibration"
+GOOGLE_DIR = DATA_DIR / "google"
 MODELS_DIR = ROOT_DIR / "models"
 FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"
 

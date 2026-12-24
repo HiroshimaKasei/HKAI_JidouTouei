@@ -75,7 +75,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
   <symbol id="mouse-right" viewBox="0 0 36 48"><rect x="4" y="2" width="28" height="44" rx="13" fill="#eaf2f6" stroke="#315f78" stroke-width="2"/><path d="M19 3q12 0 12 15v4H19z" fill="#315f78"/><path d="M4 23h28" stroke="#315f78"/></symbol>
   <symbol id="file" viewBox="0 0 80 64"><path d="M19 3h31l13 13v44H19z" fill="white" stroke="#315f78" stroke-width="3"/><path d="M49 4v14h13M28 34h25m-25 9h20" fill="none" stroke="#7696a6" stroke-width="3"/></symbol>
 </defs></svg>
-<nav aria-label="目次"><b>目次</b><a href="#install">① 初期設定</a><a href="#start">② 起動</a><a href="#mask">③ 輪郭抽出</a><a href="#align">④ 配置</a><a href="#save">⑤ 保存</a><a href="#resume">⑥ 再開・終了</a><a href="#settings">⑦ 設定</a><a href="#calibration">⑧ カメラ校正</a></nav>
+<nav aria-label="目次"><b>目次</b><a href="#install">① 初期設定</a><a href="#start">② 起動</a><a href="#mask">③ 輪郭抽出</a><a href="#align">④ 配置</a><a href="#save">⑤ 保存</a><a href="#resume">⑥ 再開・終了</a><a href="#settings">⑦ 設定</a><a href="#calibration">⑧ カメラ校正</a><a href="#google">⑨ Google ドライブ</a></nav>
 
 <section class="sheet" id="install">
   <div class="eyebrow"><span>AI自動投影 ｜ 図でわかる操作手順書</span><span>初回のみ · メインPC</span></div>
@@ -86,9 +86,9 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <article class="card"><div class="diagram"><svg aria-hidden="true"><use href="#terminal"/></svg><code>setup_workstation.bat</code></div><h3><span class="num">2</span>ダブルクリック</h3><p>インターネットに接続します。必要な部品のインストールを待ちます。</p></article>
     <article class="card"><div class="diagram"><img src="assets/shortcut.png" alt="笑顔の青いカメラアイコン"><b>AI自動投影</b></div><h3><span class="num">3</span>完了を確認</h3><p>「ソフトの準備完了！」が目印です。デスクトップにアイコンができます。</p></article>
   </div>
-  <div class="note"><b>実機を使う前に、管理担当者へ</b><br>撮影にはカメラドライバーが必要です。輪郭抽出にはモデルが必要です。<br>配置先：<code>models\sam_vit_b_01ec64.pth</code><br>図面フォルダー、保存結果のコピー先、モデルの切り替えは「⑦ 設定」、カメラの校正は「⑧ カメラ校正」で行います。</div>
+  <div class="note"><b>実機を使う前に、管理担当者へ</b><br>撮影にはカメラドライバーが必要です。輪郭抽出にはモデルが必要です。<br>配置先：<code>models\sam_vit_b_01ec64.pth</code><br>図面フォルダー、保存結果のコピー先、モデルの切り替えは「⑦ 設定」、カメラの校正は「⑧ カメラ校正」、Google ドライブは「⑨」で行います。</div>
   <p class="tiny">途中で止まったとき：エラーを控えます。担当者に確認し、直してからもう一度実行します。</p>
-  <footer><span>初期設定 → 起動 → 輪郭抽出 → 配置 → 保存 → 再開・終了</span><span>1 / 8</span></footer>
+  <footer><span>初期設定 → 起動 → 輪郭抽出 → 配置 → 保存 → 再開・終了</span><span>1 / 9</span></footer>
 </section>
 
 <section class="sheet" id="start">
@@ -98,21 +98,22 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
   <div class="grid wide-left">
     <figure class="card"><img class="shot overview" src="assets/workspace.png" alt="実際の日本語画面。左はカメラ、中央は図面、右は編集パネル。"><div class="steps"><b>左：撮影</b> → <b>中央：図面</b> → <b>右：編集</b></div><figcaption>画面例の部品と図面は練習用です。画面が狭いときは上部の「編集パネルを開く」を押します。<br>右上で表示（ライト／ダーク）と言語を切り替えられます。</figcaption><div class="note ok"><b>別の社内PCからは：</b> メインPCを起動したまま、担当者から案内された社内URLを開きます。同時に操作できるのは1人です。</div></figure>
     <article class="card"><h3><span class="num">1</span>図面を選ぶ</h3><img class="shot strip" src="assets/open-drawing.png" alt="図面パネル右上に「図面を選ぶ」と「PDFを開く」"><p>「図面を選ぶ」を押します。品番で検索し、「開く」を押します。</p><img class="shot picker" src="assets/choose-drawing.png" alt="図面を選択する画面。検索欄に品番を入力し、一覧から選んで「開く」を押す。"><p class="tiny">手元のPDFを使うときは「PDFを開く」です。<br>表示されるボタンは設定で変わります（⑦）。</p>
-    <hr class="rule"><h3><span class="num">2</span>画像を固定する</h3><img class="shot strip" src="assets/capture.png" alt="カメラ見出しの右に「撮影」"><p>部品を映し、「撮影」を押します。</p><p class="tiny">画像ファイルを使うときは、カメラの下の「画像を開く」→「撮影」です。</p></article>
+    <hr class="rule"><h3><span class="num">2</span>画像を固定する</h3><img class="shot strip" src="assets/capture.png" alt="カメラ見出しの右に「撮影」"><p>部品を1つ、中央に置きます。「撮影」を押します。</p><p class="tiny">画像ファイルを使うときは、カメラの下の「画像を開く」→「撮影」です。</p></article>
   </div>
-  <footer><span>アイコンが消えたら：アプリのフォルダー内で create_desktop_shortcut.bat を実行。</span><span>2 / 8</span></footer>
+  <footer><span>アイコンが消えたら：アプリのフォルダー内で create_desktop_shortcut.bat を実行。</span><span>2 / 9</span></footer>
 </section>
 
 <section class="sheet" id="mask">
   <div class="eyebrow"><span>AI自動投影 ｜ カメラ画面</span><span>撮影後</span></div>
-  <h2>③ 含める場所と、除く場所を教える</h2>
-  <p class="lead">撮影画像が止まったら、左の画像に点を打ちます。色だけでなく「＋」「−」も確認します。</p>
-  <div class="grid">
-    <figure class="card"><h3><span class="num">1</span>点を打つ</h3><img class="shot tall" src="assets/prompts.png" alt="U字部品の内側にプラス点、切り欠きの背景にマイナス点。緑は選択範囲の例。"><div class="mouse"><svg aria-hidden="true"><use href="#mouse-left"/></svg><b>左クリック（＋）</b> 部品に含める</div><div class="mouse"><svg aria-hidden="true"><use href="#mouse-right"/></svg><b>右クリック（−）</b> 背景を除く</div></figure>
-    <figure class="card"><h3><span class="num">2</span>候補を見て、確定する</h3><img class="shot tall" src="assets/accept.png" alt="セグメンテーション欄。候補の選択、マスクの見本、その下に「マスクを確定」。"><figcaption>形が違うときは点を追加します。または「候補」を切り替えます。</figcaption><div class="steps"><b>形を確認</b> → <b>マスクを確定</b></div></figure>
+  <h2>③ 自動で取れた輪郭を、確認して確定する</h2>
+  <p class="lead">撮影すると、中央の部品の輪郭が自動で出ます。オレンジ色の範囲と部品の形を見比べます。</p>
+  <div class="grid three">
+    <figure class="card"><h3><span class="num">1</span>形を見比べる</h3><img class="shot tall" src="assets/prompts.png" alt="U字部品の全体がオレンジ色で塗られ、部品の上にプラス点、切り欠きの背景にマイナス点がある。"><figcaption>はみ出しや欠けがないか、切り欠きや穴も確認します。＋と−の点はアプリが打ったものです。</figcaption></figure>
+    <figure class="card"><h3><span class="num">2</span>合っていれば、確定する</h3><img class="shot tall" src="assets/accept.png" alt="セグメンテーション欄。「輪郭を自動で取りました」の表示と、その下の「マスクを確定」ボタン。"><div class="steps"><b>マスクを確定</b></div></figure>
+    <article class="card"><h3><span class="num">3</span>違うときは、点で直す</h3><div class="mouse"><svg aria-hidden="true"><use href="#mouse-left"/></svg><span><b>左クリック（＋）</b><br>足りない場所を含める</span></div><div class="mouse"><svg aria-hidden="true"><use href="#mouse-right"/></svg><span><b>右クリック（−）</b><br>はみ出した場所を除く</span></div><p>「候補」を切り替えて選ぶこともできます。</p><hr class="rule"><p><b>「要確認」と出たら</b><br>反射などで間違えやすい画像です。よく見て直します。</p><p><b>見つからないとき</b><br>部品を中央に置いて撮影し直すか、部品を左クリックします。</p></article>
   </div>
-  <div class="note"><b>撮影だけでは保存されません。</b>「マスクを確定」を押すと、編集パネルの「サンプル一覧」に追加されます。</div>
-  <footer><span>点を間違えたら：カメラ側の「操作を元に戻す」で直前の点を消します。</span><span>3 / 8</span></footer>
+  <div class="note"><b>撮影だけでは保存されません。</b>「マスクを確定」を押すと、編集パネルの「サンプル一覧」に追加されます。<br>自動で取る機能は「⑦ 設定」でオフにできます。オフのときは、毎回 <b>3</b> のように点を打ちます。</div>
+  <footer><span>点を間違えたら：カメラ側の「操作を元に戻す」で直前の点を消します。</span><span>3 / 9</span></footer>
 </section>
 
 <section class="sheet" id="align">
@@ -124,34 +125,34 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <figure class="card"><h3>右のパネルで見え方を整える</h3><img class="shot tall" src="assets/style.png" alt="サンプル一覧、配置、色・線種・線幅の編集欄"><figcaption>「配置」で位置と角度を数値入力できます。<br>「輪郭線の設定」で色・線種・太さを選べます。</figcaption><p class="tiny">「非表示」にした輪郭は結果PDFに出ません。</p></figure>
   </div>
   <div class="note"><b>表示だけ動かすとき：</b> ホイールで拡大・縮小。中ボタンドラッグで画面移動。<br>「輪郭を中央表示」は輪郭の位置を変えません。表示倍率は実寸の校正ではありません。</div>
-  <footer><span>新しいサンプルは直前のサンプルの配置を引き継ぎます。</span><span>4 / 8</span></footer>
+  <footer><span>新しいサンプルは直前のサンプルの配置を引き継ぎます。</span><span>4 / 9</span></footer>
 </section>
 
 <section class="sheet" id="save">
   <div class="eyebrow"><span>AI自動投影 ｜ プロジェクト</span><span>保存・取り出し</span></div>
   <h2>⑤ 保存して、必要なファイルを選ぶ</h2>
   <p class="lead">輪郭の確定を確認します。画面上部の「保存」を押します。</p>
-  <figure class="card"><img class="shot strip" src="assets/saved.png" alt="保存後の上部。保存ボタンの横が「変更なし」。PDFとプロジェクトのダウンロードが表示されている。"><img class="shot status-strip" src="assets/saved-copy.png" alt="画面下部の表示。「プロジェクトを保存しました」の後ろに「コピー先フォルダへコピー済み」。"><figcaption>保存後の表示例（画面の上部と下部）。下部のメッセージと、ダウンロードボタンの有無を確認します。</figcaption></figure>
+  <figure class="card"><img class="shot strip" src="assets/saved.png" alt="保存後の上部。保存ボタンの横が「変更なし」、その右が「ドライブに保存済み」。PDFとプロジェクトのダウンロードが表示されている。"><img class="shot status-strip" src="assets/saved-copy.png" alt="画面下部の表示。「プロジェクトを保存しました」の後ろに「コピー先フォルダへコピー済み」。"><figcaption>保存後の表示例（画面の上部と下部）。下部のメッセージと、ダウンロードボタンの有無を確認します。</figcaption></figure>
   <div class="grid" style="margin-top:4mm">
     <article class="card"><div class="diagram compact"><svg aria-hidden="true"><use href="#file"/></svg><b>PDF ／ 結果を見る</b></div><h3>図面を配る・印刷する</h3><p><span class="key">PDFをダウンロード</span></p><p>輪郭入りのPDFを開きます。ページと線を確認します。</p></article>
     <article class="card"><div class="diagram compact"><svg aria-hidden="true"><use href="#folder"/></svg><b>.hkai ／ 編集を引き継ぐ</b></div><h3>別の環境で編集を再開する</h3><p><span class="key">プロジェクトをダウンロード</span></p><p>編集用の一式を保管します。開き方は次のページです。</p></article>
   </div>
-  <div class="note ok"><b>コピー先フォルダの設定時：</b> 保存のたびに結果PDFと .hkai をコピーします。失敗しても、検査はメインPCに保存されています。</div>
-  <div class="note"><b>「変更なし」でもPDFの成功とは限りません。</b> 出力エラーが出たら内容を確認します。PDFボタンがなければ、結果PDFは取得できません。</div>
-  <footer><span>保存中に編集したとき：「未保存の変更あり」が残ります。もう一度「保存」を押します。</span><span>5 / 8</span></footer>
+  <div class="note ok"><b>Google ドライブの設定時：</b>「ドライブに保存済み」が出たら完了です。「送信待ち」は自動で送り直します。<br><b>コピー先フォルダの設定時：</b> 保存のたびにコピーします。どちらが失敗しても、検査はメインPCに保存されています。</div>
+  <div class="note"><b>「変更なし」でもPDFの成功とは限りません。</b> エラーの内容を確認します。PDFボタンがなければ、結果PDFはありません。</div>
+  <footer><span>保存中に編集したとき：「未保存の変更あり」が残ります。もう一度「保存」を押します。</span><span>5 / 9</span></footer>
 </section>
 
 <section class="sheet" id="resume">
   <div class="eyebrow"><span>AI自動投影 ｜ プロジェクト</span><span>再開・終了</span></div>
   <h2>⑥ 保存した検査を開く・終了する</h2>
-  <p class="lead">同じメインPCに保存した検査と、手元のファイルでは、入り口が違います。</p>
+  <p class="lead">検査がどこにあるかで、入り口が違います。</p>
   <div class="grid">
-    <article class="card"><h3>A ｜ メインPCに保存した検査</h3><div class="steps"><b>読み込み</b> → <b>一覧から選択</b></div><p>名前の一部で検索できます。</p><hr class="rule"><h3>B ｜ 手元にある .hkai</h3><div class="steps"><b>プロジェクトをインポート</b></div><p>.hkai ファイルを選びます。一覧が開いたら、取り込んだ検査を選びます。</p></article>
-    <figure class="card"><h3>どちらも、最後は「読み込み」</h3><img class="shot tall" src="assets/load.png" alt="プロジェクト選択画面。ラジオボタンで選んで右下の「読み込み」を押す。"><figcaption>例の名前は練習用です。開く前にプロジェクト名を確認します。</figcaption></figure>
+    <article class="card"><h3>A ｜ メインPCに保存した検査</h3><div class="steps"><b>読み込み</b> → <b>一覧から選択</b></div><hr class="rule" style="margin:1.5mm 0"><h3>B ｜ Google ドライブに保存した検査</h3><div class="steps"><b>読み込み</b> → <b>Google ドライブ</b></div><p>編集して保存すると、ドライブも新しくなります。</p><hr class="rule" style="margin:1.5mm 0"><h3>C ｜ 手元にある .hkai</h3><div class="steps"><b>プロジェクトをインポート</b></div><p>.hkai を選び、開いた一覧から取り込んだ検査を選びます。</p></article>
+    <figure class="card"><h3>最後は、どれも「読み込み」</h3><img class="shot tall" style="height:66mm" src="assets/load.png" alt="プロジェクト選択画面。上で「このPC」か「Google ドライブ」を選び、一覧から選んで右下の「読み込み」を押す。"><figcaption>名前の一部で検索できます。開く前に品番と日付を確認します。<br>「Google ドライブ」は、⑨の設定をすると表示されます。</figcaption></figure>
   </div>
   <div class="note ok"><b>終了の順番</b><div class="steps"><b>保存を確認</b> → <b>ブラウザーを閉じる</b> → <b>必要ならサーバーを停止</b></div>タブを閉じてもサーバーは動きます。他の人が使っていないことを確認し、メインPCで <code>stop_operator.bat</code> を実行します。</div>
   <p class="tiny">カメラが映らない：ケーブルとドライバーを確認します。輪郭抽出できない：画面のエラーを控え、担当者にモデルの配置を確認します。</p>
-  <footer><span>次回はデスクトップの「AI自動投影」から。セットアップのやり直しは不要です。</span><span>6 / 8</span></footer>
+  <footer><span>次回はデスクトップの「AI自動投影」から。セットアップのやり直しは不要です。</span><span>6 / 9</span></footer>
 </section>
 
 <section class="sheet" id="settings">
@@ -159,11 +160,11 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
   <h2>⑦ 図面フォルダー・保存先・モデルを設定する</h2>
   <p class="lead">画面右上の「設定」を押します。変更できるのはメインPCのブラウザーだけです。他の人が操作中は保存できません。</p>
   <div class="grid">
-    <figure class="card"><h3><span class="num">1</span>図面フォルダと、コピー先フォルダ</h3><img class="shot settings-shot" src="assets/settings-folders.png" alt="設定画面の上半分。図面フォルダ、図面の選び方、本体の保存先、コピー先フォルダ、コピーするファイル。"><figcaption>「参照」で選び、「使用できます」を確認して「設定を保存」を押します。<br>検査データは常にメインPC内に保存されます。コピーは追加の控えです。</figcaption></figure>
-    <figure class="card"><h3><span class="num">2</span>輪郭抽出のモデル（SAM）</h3><img class="shot settings-shot" src="assets/settings-sam.png" alt="設定画面のSAMモデル欄。モデルの一覧と「使用可」「モデルファイルが必要」などの状態、計算デバイス。"><figcaption>選べるのは「使用可」だけです。変更すると作業中の撮影は破棄されます。<br>変更後は、実際の部品で輪郭を確認してから使います。</figcaption></figure>
+    <figure class="card"><h3><span class="num">1</span>図面フォルダと、コピー先フォルダ</h3><img class="shot settings-shot" src="assets/settings-folders.png" alt="設定画面の図面と保存先の欄。図面の場所、図面フォルダ、図面の選び方、本体の保存先、Google ドライブの保存先、コピー先フォルダ、コピー・送信するファイル。"><figcaption>「参照」で選び、「使用できます」を確認して「設定を保存」を押します（画面は一部を省略）。<br>検査データは常にメインPC内に保存されます。コピーは追加の控えです。</figcaption></figure>
+    <figure class="card"><h3><span class="num">2</span>輪郭の自動化と、モデル（SAM）</h3><img class="shot settings-shot" src="assets/settings-sam.png" alt="設定画面の輪郭の切り出し欄。自動で輪郭を取るチェック、モデルの一覧と「使用可」「モデルファイルが必要」などの状態、計算デバイス。"><figcaption>一番上のチェックで、輪郭を自動で取るかどうかを決めます。<br>モデルは「使用可」だけ選べます。変更後は、実際の部品で輪郭を確認してから使います。</figcaption></figure>
   </div>
-  <div class="note"><b>Google ドライブを使うとき：</b> パソコン版 Google ドライブで同期しているフォルダーを指定できます。アプリが行うのは、そのフォルダーへのコピーまでです。<br>Google へのアップロードが終わったかどうかは、アプリでは分かりません。同期の状態は Google ドライブ側で確認します。</div>
-  <footer><span>画面例のフォルダー名は例です。他の社内PCでは確認のみで、フォルダーの場所は表示されません。ネットワーク欄は表示のみです。</span><span>7 / 8</span></footer>
+  <div class="note"><b>Google ドライブとの関係：</b> ドライブに直接つなぐ方法は「⑨ Google ドライブ」です。<br>パソコン版 Google ドライブの同期フォルダーを「図面フォルダ」「コピー先フォルダ」にすることもできますが、その場合、同期が終わったかどうかはアプリでは分かりません。</div>
+  <footer><span>画面例のフォルダー名は例です。他の社内PCでは確認のみで、フォルダーの場所は表示されません。ネットワーク欄は表示のみです。</span><span>7 / 9</span></footer>
 </section>
 
 <section class="sheet" id="calibration">
@@ -176,7 +177,21 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <figure class="card"><h3><span class="num">3</span>ボードをプレートに置いて、登録</h3><img class="shot cal-shot" src="assets/calibration-plate.png" alt="プレートの登録画面。左は斜めに写ったボードと青い枠、右はまっすぐに補正して切り抜いた画像と「この範囲で登録」ボタン。"><figcaption>「ボードを検出」→ 切り抜きを確認 →「この範囲で登録」。<br>登録したらボードを外します。次の撮影から補正されます。</figcaption></figure>
   </div>
   <div class="note ok"><b>やり直すとき：</b> カメラやプレートが動いたら <b>3</b> だけ。レンズ・ピント・カメラを変えたら <b>2</b> と <b>3</b>。新しい検査から使います。</div>
-  <footer><span>寸法（mm）の精度を保証するものではありません。ボードと同じ高さの面だけが正しく補正されます。</span><span>8 / 8</span></footer>
+  <footer><span>寸法（mm）の精度を保証するものではありません。ボードと同じ高さの面だけが正しく補正されます。</span><span>8 / 9</span></footer>
+</section>
+
+<section class="sheet" id="google">
+  <div class="eyebrow"><span>AI自動投影 ｜ Google ドライブ</span><span>メインPC · 管理担当者</span></div>
+  <h2>⑨ Google ドライブにつなぐ</h2>
+  <p class="lead">図面PDFをドライブから開き、結果PDFと編集用ファイル（.hkai）をドライブに保存できます。使わないときは設定不要です。</p>
+  <div class="grid">
+    <article class="card"><h3><span class="num">1</span>接続用ファイルを作る（最初の1回だけ）</h3><p>会社のアカウントで <code>console.cloud.google.com</code> を開きます。</p>
+    <p>・プロジェクトを作り、<b>Google Drive API</b> を有効にする<br>・OAuth 同意画面の対象を<b>「内部」</b>にする<br>・OAuth クライアント ID を種類<b>「デスクトップ アプリ」</b>で作り、JSONファイルをダウンロードする</p>
+    <hr class="rule"><h3><span class="num">2</span>サインインする</h3><p>「設定」で「接続用ファイル（JSON）を読み込む」→「Google でサインイン」。開いた Google の画面で許可します。</p><img class="shot short" style="margin-top:2mm" src="assets/google-connect.png" alt="Google ドライブへの接続欄。「接続済み」とアカウント名、「サインアウト」ボタン。"></article>
+    <figure class="card"><h3><span class="num">3</span>図面のフォルダと、結果の保存先を選ぶ</h3><img class="shot" src="assets/google-folders.png" alt="図面のフォルダと結果の保存先。「ドライブから選ぶ」でフォルダを開き、「このフォルダを使う」を押す。"><figcaption>「図面の場所」で「Google ドライブ」を選びます。それぞれ「ドライブから選ぶ」→「このフォルダを使う」。<br>最後に「設定を保存」を押します。</figcaption></figure>
+  </div>
+  <div class="note ok"><b>安心して使うために：</b> 検査は必ず先にメインPCへ保存されます。通信が切れても、つながると自動で送り直します。<br>他の人が変更したファイルは上書きせず、日時の付いた別の名前で保存します。ファイルの削除はしません。</div>
+  <footer><span>接続用ファイルは人に渡さないでください。「もう一度サインインが必要」と出たら、<b>2</b> のサインインだけをやり直します。</span><span>9 / 9</span></footer>
 </section>
 </body>
 </html>

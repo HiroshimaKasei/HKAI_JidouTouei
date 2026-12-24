@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { browseFolders, getCalibration, getSettings, saveSettings, SettingsValidationError, type CalibrationStatus, type SettingsInfo } from "../api";
+import {
+  browseDrive, browseFolders, cancelGoogleSignIn, disconnectGoogle, driveFolderFromLink, getCalibration, getGoogleStatus, getSettings, getUploads, retryUploads,
+  saveSettings, setGoogleClient, SettingsValidationError, startGoogleSignIn, type CalibrationStatus, type GoogleStatus, type SettingsInfo, type UploadStatus,
+} from "../api";
 import { SettingsDialog } from "./SettingsDialog";
 
 vi.mock("../api", () => ({
@@ -10,6 +13,15 @@ vi.mock("../api", () => ({
   boardPdfUrl: () => "/board.pdf",
   frameUrl: () => "/frame",
   getSettings: vi.fn(),
+  getGoogleStatus: vi.fn(),
+  startGoogleSignIn: vi.fn(),
+  cancelGoogleSignIn: vi.fn(),
+  disconnectGoogle: vi.fn(),
+  setGoogleClient: vi.fn(),
+  browseDrive: vi.fn(),
+  driveFolderFromLink: vi.fn(),
+  getUploads: vi.fn(),
+  retryUploads: vi.fn(),
   saveSettings: vi.fn(),
   browseFolders: vi.fn(),
   SettingsValidationError: class SettingsValidationError extends Error {
@@ -27,8 +39,12 @@ function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
     settings: {
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: "both", sam_model: "sam_vit_b", sam_device: "auto",
+      auto_outline: false, drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
-    folders: { drawings: { configured: true, ok: true, code: "" }, export: { configured: false, ok: false, code: "" } },
+    folders: {
+      drawings: { configured: true, ok: true, code: "" }, export: { configured: false, ok: false, code: "" },
+      google_drawings: { configured: false, ok: false, code: "" }, google_export: { configured: false, ok: false, code: "" },
+    },
     sam: {
       models: [
         { id: "sam_vit_b", family: "sam1", label: "SAM ViT-B", checkpoint: "sam_vit_b_01ec64.pth", package: "segment_anything", params_m: 91, status: "ready" },
@@ -45,6 +61,16 @@ function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
   };
 }
 
+function google(patch: Partial<GoogleStatus> = {}): GoogleStatus {
+  return { editable: true, state: "no_client", email: "", connected_at: "", client_id: "", signing_in: false, error: "", ...patch };
+}
+
+const connected = google({ state: "connected", email: "inspection@example.com" });
+
+function uploads(patch: Partial<UploadStatus> = {}): UploadStatus {
+  return { enabled: true, counts: { waiting: 0, uploading: 0, blocked: 0, failed: 0 }, items: [], ...patch };
+}
+
 function renderDialog(props: Partial<React.ComponentProps<typeof SettingsDialog>> = {}) {
   const onClose = vi.fn();
   const onSaved = vi.fn();
@@ -58,6 +84,8 @@ describe("SettingsDialog", () => {
     vi.mocked(getCalibration).mockReset().mockRejectedValue(new Error("not needed"));
     vi.mocked(saveSettings).mockReset();
     vi.mocked(browseFolders).mockReset();
+    vi.mocked(getGoogleStatus).mockReset().mockResolvedValue(google());
+    vi.mocked(getUploads).mockReset().mockResolvedValue(uploads());
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
@@ -93,6 +121,7 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "G:\\Shared drives\\Results", export_result_pdf: true, export_archive: false,
       drawing_selection: "folder", sam_model: "sam_vit_b", sam_device: "auto",
+      auto_outline: false, drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
     expect(onClose).toHaveBeenCalled();
@@ -191,6 +220,139 @@ describe("SettingsDialog", () => {
     expect(onCalibrationClosed).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "Drawing folder" })).toHaveValue("D:\\new");
+  });
+
+  it("walks through the Google setup, the sign-in in another tab and the sign-out", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(setGoogleClient).mockRejectedValueOnce(new Error("google:client_web")).mockResolvedValueOnce(google({ state: "signed_out" }));
+    const tab = { opener: window, location: { replace: vi.fn() }, close: vi.fn() };
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    vi.mocked(startGoogleSignIn).mockResolvedValue({ auth_url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" });
+    vi.mocked(disconnectGoogle).mockResolvedValue(google({ state: "signed_out" }));
+    renderDialog();
+
+    const section = await screen.findByRole("region", { name: "Google Drive connection" });
+    expect(await within(section).findByText("Setup needed")).toBeInTheDocument();
+    expect(within(section).getByText(/OAuth client ID of the type Desktop app/)).toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: "Sign in with Google" })).not.toBeInTheDocument();
+    const file = new File(["{}"], "client.json", { type: "application/json" });
+    fireEvent.change(within(section).getByLabelText("Load the connection file (JSON)"), { target: { files: [file] } });
+    expect(await within(section).findByRole("alert")).toHaveTextContent("This file is for a Web application");
+    fireEvent.change(within(section).getByLabelText("Load the connection file (JSON)"), { target: { files: [file] } });
+
+    vi.mocked(getGoogleStatus).mockResolvedValueOnce(google({ state: "signed_out", signing_in: true })).mockResolvedValue(connected);
+    fireEvent.click(await within(section).findByRole("button", { name: "Sign in with Google" }));
+    expect(open).toHaveBeenCalledWith("about:blank", "_blank");
+    expect(await within(section).findByRole("link", { name: /did not open/ })).toHaveAttribute("href", "https://accounts.google.com/o/oauth2/v2/auth?x=1");
+    expect(tab.location.replace).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?x=1");
+    expect(tab.opener).toBeNull();
+    expect(await within(section).findByText("inspection@example.com", undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(within(section).getByRole("button", { name: "Sign out" }));
+    expect(window.confirm).toHaveBeenCalled();
+    expect(await within(section).findByRole("button", { name: "Sign in with Google" })).toBeInTheDocument();
+  });
+
+  it("closes the empty tab when the sign-in cannot start and can stop waiting for one", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(getGoogleStatus).mockResolvedValue(google({ state: "reconnect", error: "reconnect" }));
+    const tab = { opener: window, location: { replace: vi.fn() }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    vi.mocked(startGoogleSignIn).mockRejectedValue(new Error("google:storage"));
+    renderDialog({ language: "ja" });
+    fireEvent.click(await screen.findByRole("button", { name: "Google でサインイン" }));
+    expect(await screen.findByText("サインインの情報を、このPCで安全に保存できませんでした。")).toBeInTheDocument();
+    expect(tab.close).toHaveBeenCalled();
+
+    vi.mocked(startGoogleSignIn).mockResolvedValue({ auth_url: "https://accounts.google.com/" });
+    vi.mocked(getGoogleStatus).mockResolvedValue(google({ state: "reconnect", signing_in: true }));
+    vi.mocked(cancelGoogleSignIn).mockResolvedValue(google({ state: "reconnect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Google でサインイン" }));
+    const waiting = (await screen.findByText(/開いた Google の画面で/)).closest("div") as HTMLElement;
+    fireEvent.click(within(waiting).getByRole("button", { name: "キャンセル" }));
+    await waitFor(() => expect(screen.queryByText(/開いた Google の画面で/)).not.toBeInTheDocument());
+  });
+
+  it("chooses the drawing and results folders in Drive and saves their ids", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(getGoogleStatus).mockResolvedValue(connected);
+    vi.mocked(saveSettings).mockResolvedValue(info());
+    const folder = (id: string, path: string, writable = true) => ({ id, path, parent: "drive-1", writable, readable: true });
+    vi.mocked(browseDrive).mockImplementation(async (parent) => {
+      if (parent === "") return { folder: null, truncated: false, folders: [{ id: "root-1", name: "My Drive", kind: "mine" }, { id: "drive-1", name: "Quality", kind: "shared_drive" }, { id: "shared-with-me", name: "", kind: "shared_with_me" }] };
+      if (parent === "drive-1") return { folder: folder("drive-1", "Quality", false), truncated: false, folders: [{ id: "drawings-1", name: "Drawings", kind: "folder" }] };
+      return { folder: folder(parent, `Quality / ${parent}`), truncated: false, folders: [] };
+    });
+    vi.mocked(driveFolderFromLink).mockResolvedValue(folder("results-1", "Quality / results-1"));
+    renderDialog();
+
+    fireEvent.click(await screen.findByRole("radio", { name: "Google Drive" }));
+    expect(screen.queryByRole("textbox", { name: "Drawing folder" })).not.toBeInTheDocument();
+    const drawings = screen.getByRole("group", { name: "Drawing folder (Google Drive)" });
+    fireEvent.click(within(drawings).getByRole("button", { name: "Choose in Drive" }));
+    fireEvent.click(await within(drawings).findByRole("button", { name: "Quality" }));
+    fireEvent.click(await within(drawings).findByRole("button", { name: "Drawings" }));
+    await within(drawings).findByText("Quality / drawings-1");
+    fireEvent.click(within(drawings).getByRole("button", { name: "Use this folder" }));
+    expect(within(drawings).getByText("Quality / drawings-1")).toBeInTheDocument();
+
+    const results = screen.getByRole("group", { name: "Results folder (Google Drive)" });
+    fireEvent.click(within(results).getByRole("button", { name: "Choose in Drive" }));
+    fireEvent.click(await within(results).findByRole("button", { name: "Quality" }));
+    // Saving needs a folder where files may be added.
+    expect(await within(results).findByRole("alert")).toHaveTextContent("This folder cannot be written to");
+    expect(within(results).getByRole("button", { name: "Use this folder" })).toBeDisabled();
+    fireEvent.change(within(results).getByRole("textbox"), { target: { value: " https://drive.google.com/drive/folders/results-1 " } });
+    fireEvent.click(within(results).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(within(results).getByRole("button", { name: "Use this folder" })).toBeEnabled());
+    expect(driveFolderFromLink).toHaveBeenCalledWith("https://drive.google.com/drive/folders/results-1");
+    fireEvent.click(within(results).getByRole("button", { name: "Use this folder" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({
+      drawing_source: "google", google_drawings_folder: "drawings-1", google_export_folder: "results-1",
+    })));
+  });
+
+  it("needs a sign-in before a Drive folder can be chosen and explains a rejected one", async () => {
+    const saved = info();
+    saved.settings.google_export_folder = "results-1";
+    saved.settings.google_export_path = "Quality / Results";
+    saved.folders.google_export = { configured: true, ok: false, code: "google_reconnect" };
+    vi.mocked(getSettings).mockResolvedValue(saved);
+    vi.mocked(getGoogleStatus).mockResolvedValue(google({ state: "reconnect" }));
+    vi.mocked(saveSettings).mockRejectedValue(new SettingsValidationError([{ field: "google_export_folder", code: "google_forbidden" }]));
+    renderDialog();
+    const results = await screen.findByRole("group", { name: "Results folder (Google Drive)" });
+    expect(within(results).getByText("Quality / Results")).toBeInTheDocument();
+    expect(await within(results).findByText(/The Google sign-in has expired/)).toBeInTheDocument();
+    expect(within(results).getByRole("button", { name: "Choose in Drive" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await within(results).findByText(/does not have the permission/)).toBeInTheDocument();
+    fireEvent.click(within(results).getByRole("button", { name: "Do not use" }));
+    expect(within(results).getByText("Not set")).toBeInTheDocument();
+    expect(within(results).getByText(/First sign in/)).toBeInTheDocument();
+  });
+
+  it("switches the automatic outline and sends waiting results again", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(getGoogleStatus).mockResolvedValue(connected);
+    vi.mocked(getUploads).mockResolvedValue(uploads({
+      counts: { waiting: 1, uploading: 0, blocked: 0, failed: 1 },
+      items: [{ project_id: "p", state: "failed", code: "full", conflict: false, links: [], changed_at: "" }],
+    }));
+    vi.mocked(retryUploads).mockResolvedValue(uploads());
+    vi.mocked(saveSettings).mockResolvedValue(info());
+    renderDialog();
+    expect(await screen.findByText("Not yet in Drive: 2")).toBeInTheDocument();
+    expect(screen.getByText("There is not enough space in Drive.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
+    await waitFor(() => expect(screen.queryByText("Not yet in Drive: 2")).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Outline the part in the middle automatically after a capture" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ auto_outline: true })));
   });
 
   it("reports a settings load failure", async () => {

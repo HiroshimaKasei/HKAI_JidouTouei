@@ -8,7 +8,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import FRONTEND_DIST_DIR, TRUSTED_LAN_CIDRS
-from app.routers import calibration, camera, drawings, health, project, sam, session, settings
+from app.routers import calibration, camera, drawings, google, health, project, sam, session, settings
+from app import state as app_state
 from app.state import camera_service
 
 app = FastAPI(title="AI自動投影 API", version="0.2.0")
@@ -55,6 +56,7 @@ app.include_router(project.router)
 app.include_router(settings.router)
 app.include_router(calibration.router)
 app.include_router(drawings.router)
+app.include_router(google.router)
 
 
 if FRONTEND_DIST_DIR.exists():
@@ -96,6 +98,13 @@ def spa_fallback(full_path: str) -> FileResponse:
     return _serve_spa_path(full_path)
 
 
+@app.on_event("startup")
+def on_startup() -> None:
+    # Uploads that were still waiting when the server stopped.
+    app_state.google.uploads.start()
+
+
 @app.on_event("shutdown")
 def on_shutdown() -> None:
+    app_state.google.uploads.stop()
     camera_service.shutdown()

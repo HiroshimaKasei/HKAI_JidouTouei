@@ -15,6 +15,8 @@ type Props = {
   // Whether the frozen picture was flattened; null when that is not known.
   frozenFlattened?: boolean | null;
   segmentationReady: boolean;
+  // The part is outlined right after the capture, without clicks.
+  outlinesItself?: boolean;
   onAddPoint: (p: PromptPoint) => void;
   onOpenImage: (file: File) => Promise<void>;
   onReturnToLive: () => Promise<void>;
@@ -35,6 +37,7 @@ export function CameraPanel({
   cameraStatus,
   frozenFlattened = null,
   segmentationReady,
+  outlinesItself = false,
   onAddPoint,
   onOpenImage,
   onReturnToLive,
@@ -235,7 +238,7 @@ export function CameraPanel({
         </label>
       </div>
       {loadErr ? <div className="error-text">{loadErr}</div> : null}
-      <div className="hint">{translate(language, frozenImageHex ? "positiveHint" : "captureHint")}</div>
+      <div className="hint">{translate(language, frozenImageHex ? "positiveHint" : outlinesItself ? "captureHintAuto" : "captureHint")}</div>
       {children}
     </div>
   );

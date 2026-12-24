@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import ipaddress
 from pathlib import Path
 import socket
@@ -11,8 +11,10 @@ from pydantic import BaseModel
 import torch
 
 from app import config
+from app import state as app_state
 from app.routers._operator_guard import require_operator_lock
 from app.services.drawing_service import browse_folders
+from app.services.google_account import GoogleError
 from app.services.sam_models import describe_models, get_model_spec, model_status
 from app.services.settings_service import AppSettings, SettingsValidationError, folder_problem
 from app.state import sam_service, settings_service
@@ -28,6 +30,10 @@ class SettingsUpdate(BaseModel):
     drawing_selection: str | None = None
     sam_model: str | None = None
     sam_device: str | None = None
+    auto_outline: bool | None = None
+    drawing_source: str | None = None
+    google_drawings_folder: str | None = None
+    google_export_folder: str | None = None
 
 
 def is_main_pc(request: Request) -> bool:
@@ -59,6 +65,35 @@ def _folder_state(value: str, *, must_be_writable: bool = False) -> dict[str, An
     return {"configured": True, "ok": not code, "code": code}
 
 
+def _google_folder_state(folder_id: str) -> dict[str, Any]:
+    """From what is known here; opening the settings must not wait for Google."""
+    account = app_state.google.account.state
+    ok = bool(folder_id) and account == "connected"
+    return {"configured": bool(folder_id), "ok": ok, "code": "" if ok or not folder_id else f"google_{account}"}
+
+
+def _check_google_folders(candidate: AppSettings, current: AppSettings) -> tuple[AppSettings, list[dict[str, str]]]:
+    """Ask Google about a folder only when it was changed, and keep its name for display."""
+    errors: list[dict[str, str]] = []
+    for name, right in (("google_drawings", "readable"), ("google_export", "writable")):
+        field = f"{name}_folder"
+        folder_id = getattr(candidate, field).strip()
+        if folder_id == getattr(current, field):
+            continue
+        path = ""
+        if folder_id:
+            try:
+                info = app_state.google.drive.folder(folder_id)
+                if not info[right]:
+                    raise GoogleError("forbidden")
+                path = info["path"]
+            except GoogleError as exc:
+                errors.append({"field": field, "code": f"google_{exc.code}"})
+                continue
+        candidate = replace(candidate, **{field: folder_id, f"{name}_path": path})
+    return candidate, errors
+
+
 def _lan_addresses() -> list[str]:
     addresses: set[str] = set()
     try:
@@ -79,6 +114,8 @@ def _describe(request: Request) -> dict[str, Any]:
         # Folder locations, network ranges and server paths stay on the main PC.
         values["drawings_dir"] = ""
         values["export_dir"] = ""
+        for name in ("google_drawings_folder", "google_drawings_path", "google_export_folder", "google_export_path"):
+            values[name] = ""
     sam_status = sam_service.gpu_status()
     payload: dict[str, Any] = {
         "editable": local,
@@ -86,6 +123,8 @@ def _describe(request: Request) -> dict[str, Any]:
         "folders": {
             "drawings": _folder_state(settings.drawings_dir),
             "export": _folder_state(settings.export_dir, must_be_writable=True),
+            "google_drawings": _google_folder_state(settings.google_drawings_folder),
+            "google_export": _google_folder_state(settings.google_export_folder),
         },
         "sam": {
             "models": describe_models(),
@@ -128,6 +167,8 @@ def update_settings(
     candidate: AppSettings = current
     try:
         candidate = settings_service.validate(update.model_dump(exclude_none=True))
+        candidate, google_errors = _check_google_folders(candidate, current)
+        errors.extend(google_errors)
     except SettingsValidationError as exc:
         errors.extend(exc.errors)
 
@@ -148,6 +189,9 @@ def update_settings(
 
     saved = settings_service.save(candidate)
     sam_changed = sam_service.configure(saved.sam_model, saved.sam_device)
+    if (saved.google_export_folder, saved.export_result_pdf, saved.export_archive) != (
+            current.google_export_folder, current.export_result_pdf, current.export_archive):
+        app_state.google.uploads.kick(failed_too=True)
     payload = _describe(request)
     payload["sam_changed"] = sam_changed
     return payload

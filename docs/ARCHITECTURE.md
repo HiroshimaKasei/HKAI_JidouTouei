@@ -63,13 +63,15 @@ When introducing PDF-native coordinates later, plan a **versioned schema migrati
 ## 4. Accepted-sample lifecycle
 
 ```text
-Capture -> SAM prompts -> predict candidates -> accept mask
+Capture -> SAM prompts (placed automatically or by clicks) -> predict candidates -> accept mask
      -> outer contours + holes + binary mask/contour PNG
      -> sample in App.tsx
      -> page number, transform, SampleStyle
      -> interactive overlay / right-side inspector
      -> local save -> project.json + image files + DXF + result.pdf + .hkai
 ```
+
+**Automatic outline** (`auto_outline` in the settings, on by default): `find_part` shrinks the picture to 640 px, fits smooth models of the ground from several rings (a dark frame or a round light field is smooth too), and takes the piece that spans the middle, stands out from the ground directly around it and hardly touches the picture edge. That rough shape only yields up to six points on the part and up to four in its openings, and later decides which SAM mask fits. SAM draws the outline; its largest piece is kept. Outcomes: `found`, `unsure` (poor fit, a second likely shape, or an outline that fades as under a reflection), `at_edge`, `not_found`. The answer is an ordinary prediction, so accepting, correcting by clicks and stale-answer checks work as before.
 
 For new samples, `App.tsx` inherits the previous sample's `tx`, `ty` and `rotationDeg`. Existing `overlayScale` is shared project state. For resegmentation, it uses the selected sample's transform, style and page number. Preserve this during UI refactors.
 
@@ -88,7 +90,9 @@ data/projects/<project_id>/
     contour.dxf                DXF from mask contour extraction
 ```
 
-`data/settings.json` (not part of any project, never committed) holds workstation settings: `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`. A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save from the settings dialog. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
+`data/settings.json` (not part of any project, never committed) holds workstation settings: `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`, `auto_outline`, `drawing_source` (`local`/`google`), and the Drive folder IDs with their display paths. A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save from the settings dialog. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
+
+`data/google/` (never committed) holds `account.json` (OAuth client and refresh token, encrypted with Windows DPAPI for the current Windows user) and `uploads.json` (the upload queue and which Drive file belongs to which project). `project.json` additionally stores `project_name` (the drawing's file name) and `source_drive_file_id`; both are empty in older projects.
 
 `data/calibration/` (never committed) holds `lens.json` (camera matrix, distortion, the views it came from) and `plate.json` (board corners on the plate, crop margin, on/off). Replaced files are kept in `history/`. Coordinates are unrotated camera pixels. Each file records the camera (model and serial number), picture size and source; the plate also records which lens calibration it belongs to. If any of these do not match, captures stay unflattened and the UI says why.
 
@@ -100,7 +104,11 @@ The archive is created by `ProjectService.create_archive`, and imported through 
 
 Save stages files and artifacts before replacing the project directory; interrupted replacements can recover a prior backup. Deleted/replaced sample assets are retained locally for session undo but excluded from the active archive. Save results include `export_error`, artifact statuses and URLs; only returned artifacts get download links. Local save does not guarantee a generated PDF.
 
-After the staged save is committed, `_copy_to_export_folder` copies `result.pdf` as `<project_id>.pdf` and/or `<project_id>.hkai` into the configured copy-to folder (temp file, then replace). The outcome is returned as `artifacts.export_copy` (`disabled`/`copied`/`partial`/`failed`). It never changes the local save result. The folder may be synced by Google Drive for desktop; the application does not talk to Google and reports only that a copy was made.
+After the staged save is committed, `_copy_to_export_folder` copies `result.pdf` as `<project_id>.pdf` and/or `<project_id>.hkai` into the configured copy-to folder (temp file, then replace). The outcome is returned as `artifacts.export_copy` (`disabled`/`copied`/`partial`/`failed`). It never changes the local save result. The folder may be synced by Google Drive for desktop; the application reports only that a copy was made.
+
+With a Drive results folder, the save then queues the project (`artifacts.google_upload`: `disabled`/`queued`/`failed`). `DriveUploadService` uploads copies of the files in the background as `<drawing name>_<project_id>.pdf` / `.hkai`. Network problems, rate limits and server errors are retried after 5 s up to 15 min; a lost sign-in blocks the queue until somebody signs in; missing rights or space wait for a manual retry. Before replacing a file its checksum is compared with the last upload: if somebody changed it, the new result goes into a dated file beside it. An upload counts as done only when Drive reports the same MD5.
+
+Opening a `.hkai` from Drive imports it as a normal local project. If the project already exists here, the same or a newer local version is opened as it is; if both sides changed, the Drive version becomes a separate project.
 
 A drawing chosen from the drawing folder is fetched by the browser and submitted as `source_pdf` exactly like an uploaded file, so `source.pdf` is still a snapshot inside the project.
 
@@ -123,6 +131,7 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 | `POST /api/camera/capture` | Full-res image capture |
 | `POST /api/sam/register-image` | Register existing PNG for SAM redo |
 | `POST /api/sam/prepare` / `/predict` / `/accept` | Embedding/prompt/mask flow |
+| `POST /api/sam/auto-outline` | Outline the part in the middle of a prepared capture: like `/predict`, plus `points` and `outcome` |
 | `GET /api/project/list` | Local project list |
 | `POST /api/project/save` | Save project; attempt PDF and archive generation |
 | `POST /api/project/import` | Import `.hkai` archive |
@@ -138,8 +147,16 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 | `GET /api/calibration/board.pdf` | Printable A3 board, the same as in HKAI_AIKENSA |
 | `POST /api/calibration/lens/views`, `/lens/views/remove-last`, `/lens/views/clear`, `/lens/solve`, `/lens/save` | Lens step. Main PC only, operator lock required. Refusals are `ok: false` with a `code` |
 | `POST /api/calibration/plate/detect`, `/plate/preview`, `/plate/save`, `/plate/enabled` | Plate step, same rules. Nothing is used before `/plate/save` |
-| `GET /api/drawings?query=` | PDFs under the drawing folder matched by relative path (NFKC, case-insensitive); capped, with `truncated` |
-| `GET /api/drawings/file?path=` | One listed PDF by relative path; rejects absolute paths, `..`, backslashes and non-PDFs |
+| `GET /api/drawings?query=` | PDFs under the drawing folder (on this PC or in Drive, by `drawing_source`) matched by relative path (NFKC, case-insensitive); capped, with `truncated` |
+| `GET /api/google` | Sign-in state. LAN clients get the state only, not the account |
+| `POST /api/google/client`, `/connect`, `/connect/cancel`, `/disconnect` | OAuth client file and sign-in. Main PC only, operator lock required |
+| `GET /api/google/callback` | Google sends the browser back here (loopback only; single-use `state`, PKCE) |
+| `GET /api/google/folders?parent=`, `/folder?link=` | Drive folder chooser. Main PC only |
+| `GET /api/google/projects?query=`, `POST /api/google/projects/open` | `.hkai` files in the results folder; open one (operator lock) |
+| `GET /api/google/uploads?project_id=`, `POST /api/google/uploads/retry` | Upload queue state; try again now (operator lock) |
+| `GET /api/drawings/file?path=` | One listed PDF by relative path, or by Drive file ID; rejects absolute paths, `..`, backslashes, non-PDFs and files outside the chosen folder |
+
+Problems with Google are answered as `detail: "google:<code>"`; `googleText.ts` holds the texts.
 
 ## 7. State and responsibilities
 
@@ -148,7 +165,9 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 - `PdfOverlayPanel.tsx`: renders PDF and uses `onUpdateSample` for actual sample translation/rotation; viewport pan/zoom should remain UI-only.
 - `SegmentationControls.tsx`: camera-side SAM controls, driven by `App.tsx` state.
 - `InspectionInspector.tsx`: presentational sample and style controls, driven through typed callbacks; it becomes a drawer on compact screens.
-- `ProjectPicker.tsx`: accessible local project selection using the existing list/load APIs.
+- `ProjectPicker.tsx`: accessible project selection on this PC or, with a results folder set, in Google Drive.
+- `GoogleConnection.tsx`, `DriveFolderField.tsx`: sign-in and folder choice in the settings. `DriveUploadStatus.tsx`: what the server knows about uploads, beside the save state.
+- `GoogleAccount` (sign-in, tokens), `GoogleDrive` (Drive v3 over `httpx`), `DriveLibrary` (listings cached for 60 s), `DriveUploadService` (queue); built together in `google_services.py`.
 - `DrawingPicker.tsx`: server-side search of the drawing folder by part number / file name; opening a drawing starts a new inspection through the same path as Open PDF.
 - `SettingsDialog.tsx`: loads the settings view on open; editable only when the server says so. It owns no workflow state: `App.tsx` keeps the last settings view and decides which open-drawing controls to show.
 - `SettingsService`: validation and atomic persistence of `data/settings.json`. `sam_models.py`: the list of selectable models and whether each has its package and checkpoint.
@@ -156,7 +175,7 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 - `SamService.configure`: switching model or device drops the loaded model and every cached embedding (they are model-specific) but keeps registered capture images; the UI discards its active capture after such a change.
 - Backend Pydantic models and TS types must be updated together on schema changes; verify legacy normalization.
 - `PdfExportService`: derived document; should never overwrite `source.pdf`.
-- `ProjectService`: local project persistence and `.hkai` packaging; this remains authoritative until cloud sync is fully implemented.
+- `ProjectService`: local project persistence and `.hkai` packaging; this is authoritative. Drive holds copies.
 
 ## 8. Start, logging and deployment
 
@@ -171,7 +190,7 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 
 ## 9. Future feature boundaries
 
-The settings dialog's drawing and copy-to folders are plain folders on the main PC; using a Google Drive for desktop folder there is not Drive integration. Google Workspace OAuth/Shared Drive support, persistent sync queue, per-user authentication, and PDF-native coordinate migration are **planned** but not present in this snapshot. Do not fabricate endpoints or test results for them. Preserve local-first project behavior when adding those features.
+Per-user authentication, two-way Drive synchronization and PDF-native coordinate migration are **planned** but not present in this snapshot. Do not fabricate endpoints or test results for them. Preserve local-first project behavior when adding those features.
 
 ### Access-control design boundary
 

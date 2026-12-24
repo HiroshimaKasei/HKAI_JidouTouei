@@ -58,10 +58,15 @@ red errors; state is always named in text.
 
 Use the [smiling camera icon](../frontend/public/inspection-camera.svg) for the application shortcut and browser tab. Use the company wordmark for the header, not as the small desktop icon.
 
-Capture is in the camera header; Open PDF is in the drawing header. When a drawing folder is configured, Choose Drawing sits beside Open PDF (or replaces it in folder-only mode, where it becomes the primary action). Settings opens from the header as a modal dialog with four sections: drawings, save location, SAM model, and read-only network facts. State is shown with text chips (Available, Not set, Model file needed), never by color alone, and anything a LAN client may not see is replaced by the words "Shown on the main PC only". In live
+Capture is in the camera header; Open PDF is in the drawing header. When a drawing folder is configured, Choose Drawing sits beside Open PDF (or replaces it in folder-only mode, where it becomes the primary action). Settings opens from the header as a modal dialog with six sections in the order they depend on each other: Google Drive connection, drawings, save location, camera calibration, outlining (SAM), and read-only network facts. Signing in to Google takes effect at once and says so; everything else waits for Save settings. State is shown with text chips (Available, Not set, Model file needed), never by color alone, and anything a LAN client may not see is replaced by the words "Shown on the main PC only".
 
 Camera calibration opens from Settings as its own page: the uncorrected camera picture stays on the left while steps 1 to 3 scroll on the right. Red and green cells show where the board is still missing, green dots the corners found, a blue outline the crop. The camera panel states in one line whether captures are flattened, or why not.
-view, the segmentation section starts collapsed and opens on capture. The
+
+The automatic outline shows one message above the accept button: green edge when it only needs a look, amber when it needs a check or did not work, always with the next step in words. The accept button comes first in that section and is scrolled into view, because it is often the only click left.
+
+The upload state stands beside the save state, never instead of it: waiting, sending, saved in Drive (a link to the file), or the reason why not with a button to send again.
+
+In live view, the segmentation section starts collapsed and opens on capture. The
 empty drawing explains how to start or resume; viewing controls appear once
 there is a drawing or an accepted sample.
 

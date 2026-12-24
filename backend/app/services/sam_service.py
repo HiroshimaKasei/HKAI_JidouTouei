@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 import torch
 
+from app.services import auto_outline
 from app.services.sam_models import DEFAULT_SAM_MODEL, SamModelSpec, checkpoint_path, get_model_spec
 
 
@@ -280,9 +281,44 @@ class SamService:
         if len(points) == 0:
             return {"request_id": request_id, "scores": [], "best_index": -1, "masks": []}
 
+        with self._lock:
+            bundle = self._run_prediction(capture_id, points, labels, request_id)
+        return self._describe(bundle, int(np.argmax(bundle.scores)))
+
+    def auto_outline(self, capture_id: str, request_id: int) -> dict[str, Any]:
+        """Outline the one part around the middle of the picture without any clicks.
+
+        The answer has the form of `predict`, plus the prompts that were placed, so
+        it can be corrected with clicks and accepted like any other prediction.
+        """
+        self._ensure_available()
+        with self._lock:
+            state = self._states.get(capture_id)
+            if state is None:
+                raise KeyError("Unknown capture_id")
+            image = state.image_bgr
+        rough = auto_outline.find_part(image)
+        if rough is None or not any(label == 1 for _x, _y, label in rough.points):
+            return {"request_id": request_id, "scores": [], "best_index": -1, "masks": [], "points": [], "outcome": "not_found"}
+        with self._lock:
+            bundle = self._run_prediction(capture_id, [(x, y) for x, y, _label in rough.points],
+                                          [label for _x, _y, label in rough.points], request_id)
+            bundle.masks = np.stack([auto_outline.one_part(mask) for mask in bundle.masks])
+        best, fit = auto_outline.choose(bundle.masks, bundle.scores, rough)
+        if rough.touches_edge:
+            outcome = "at_edge"
+        else:
+            outcome = "found" if fit >= auto_outline.GOOD_FIT and not rough.ambiguous and not rough.glare else "unsure"
+        return {
+            **self._describe(bundle, best),
+            "points": [{"x": x, "y": y, "label": label} for x, y, label in rough.points],
+            "outcome": outcome,
+        }
+
+    def _run_prediction(self, capture_id: str, points: list[tuple[float, float]], labels: list[int],
+                        request_id: int) -> PredictionBundle:
         point_arr = np.array(points, dtype=np.float32)
         label_arr = np.array(labels, dtype=np.int32)
-
         with self._lock:
             t0 = time.perf_counter()
             state = self._states.get(capture_id)
@@ -310,9 +346,11 @@ class SamService:
             self._last_predict_ms = (time.perf_counter() - t0) * 1000.0
             if self._runtime_state != "error":
                 self._runtime_state = "ready"
+            return state.latest_prediction
 
+    def _describe(self, bundle: PredictionBundle, best_index: int) -> dict[str, Any]:
         encoded_masks: list[str] = []
-        for mask in masks:
+        for mask in bundle.masks:
             mask_u8 = mask.astype(np.uint8)
             rgba = np.zeros((mask_u8.shape[0], mask_u8.shape[1], 4), dtype=np.uint8)
             rgba[..., 0] = 58
@@ -324,11 +362,10 @@ class SamService:
                 raise RuntimeError("Failed to encode SAM mask")
             encoded_masks.append(buf.tobytes().hex())
 
-        best_idx = int(np.argmax(scores))
         return {
-            "request_id": request_id,
-            "scores": [float(x) for x in scores.tolist()],
-            "best_index": best_idx,
+            "request_id": bundle.request_id,
+            "scores": [float(x) for x in bundle.scores.tolist()],
+            "best_index": best_index,
             "masks": encoded_masks,
             "prediction_ms": self._last_predict_ms,
         }

@@ -249,8 +249,22 @@ class ProjectService:
             temp_path.unlink(missing_ok=True)
         return archive
 
-    def import_archive(self, archive_path: Path) -> str:
-        """Validate and atomically install a ZIP-compatible editable project archive."""
+    def archive_project_id(self, archive_path: Path) -> str:
+        """The project an archive says it holds. `import_archive` does the full validation."""
+        with zipfile.ZipFile(archive_path) as source:
+            if source.getinfo("manifest.json").file_size > 4 * 1024 * 1024:
+                raise ValueError("Archive manifest exceeds import limits")
+            with source.open("manifest.json") as handle:
+                manifest = json.load(handle)
+        project_id = str(manifest.get("project_id", "")) if isinstance(manifest, dict) else ""
+        self.project_dir(project_id)
+        return project_id
+
+    def import_archive(self, archive_path: Path, as_id: str | None = None) -> str:
+        """Validate and atomically install a ZIP-compatible editable project archive.
+
+        `as_id` installs it as a separate project when its own ID is in use.
+        """
         max_members = 2000
         max_uncompressed_bytes = MAX_ARCHIVE_BYTES
         with zipfile.ZipFile(archive_path) as source:
@@ -301,6 +315,10 @@ class ProjectService:
                 payload = self.load_json_from(staging)
                 if payload.get("project_id") != project_id:
                     raise ValueError("Archive project ID mismatch")
+                if as_id is not None:
+                    project_id = as_id
+                    payload["project_id"] = as_id
+                    (staging / "project.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
                 destination = self.project_dir(project_id)
                 if destination.exists():
                     raise ValueError("A project with this ID already exists")

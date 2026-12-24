@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { translate, translateStatus, translationKeys } from "./i18n";
@@ -48,6 +48,12 @@ const apiMock = vi.hoisted(() => {
   ];
 
   return {
+    autoOutline: vi.fn(),
+    openDriveProject: vi.fn(),
+    listDriveProjects: vi.fn(),
+    getGoogleStatus: vi.fn(),
+    getUploads: vi.fn(),
+    retryUploads: vi.fn(),
     ensureOperatorSession: vi.fn().mockResolvedValue(undefined),
     releaseOperatorSession: vi.fn().mockResolvedValue(undefined),
     getHealth: vi.fn().mockResolvedValue({ gpu: { device_name: "GPU", capability: "8.9", model_loaded: true } }),
@@ -106,15 +112,21 @@ const apiMock = vi.hoisted(() => {
   };
 });
 
-function settingsInfo(overrides: { editable?: boolean; drawingsConfigured?: boolean; selection?: "both" | "folder" | "upload" } = {}) {
+function settingsInfo(overrides: { editable?: boolean; drawingsConfigured?: boolean; selection?: "both" | "folder" | "upload"; autoOutline?: boolean; drive?: boolean } = {}) {
   const configured = overrides.drawingsConfigured ?? false;
   return {
     editable: overrides.editable ?? true,
     settings: {
       drawings_dir: configured ? "D:\\drawings" : "", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: overrides.selection ?? "both", sam_model: "sam_vit_b", sam_device: "auto",
+      auto_outline: overrides.autoOutline ?? false, drawing_source: overrides.drive ? "google" : "local",
+      google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
-    folders: { drawings: { configured, ok: configured, code: "" }, export: { configured: false, ok: false, code: "" } },
+    folders: {
+      drawings: { configured, ok: configured, code: "" }, export: { configured: false, ok: false, code: "" },
+      google_drawings: { configured: Boolean(overrides.drive), ok: Boolean(overrides.drive), code: "" },
+      google_export: { configured: Boolean(overrides.drive), ok: Boolean(overrides.drive), code: "" },
+    },
     sam: {
       models: [
         { id: "sam_vit_b", family: "sam1", label: "SAM ViT-B", checkpoint: "sam_vit_b_01ec64.pth", package: "segment_anything", params_m: 91, status: "ready" },
@@ -168,6 +180,8 @@ describe("App reliability regression", () => {
     apiMock.predictMask.mockResolvedValue({ request_id: 1, scores: [0.95], best_index: 0, masks: ["ff"] });
     apiMock.listProjects.mockResolvedValue(["loaded-project"]);
     apiMock.saveProject.mockResolvedValue({});
+    apiMock.getUploads.mockResolvedValue({ enabled: false, counts: { waiting: 0, uploading: 0, blocked: 0, failed: 0 }, items: [] });
+    apiMock.getGoogleStatus.mockResolvedValue({ editable: true, state: "no_client", email: "", connected_at: "", client_id: "", signing_in: false, error: "" });
   });
 
   it("opens a new PDF as a clean inspection and new project id", async () => {
@@ -674,6 +688,176 @@ describe("settings and drawing folder", () => {
     expect(screen.getByText("Settings saved")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose Drawing" })).toBeInTheDocument();
     expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
+  });
+});
+
+describe("automatic outline", () => {
+  const points: PromptPoint[] = [{ x: 4, y: 4, label: 1 }, { x: 1, y: 1, label: 0 }];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    window.localStorage.setItem("hkai-language", "en");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    let captures = 0;
+    apiMock.capture.mockImplementation(async () => ({ capture_id: `auto-${++captures}`, width: 8, height: 8, mode: "test", capture_png_hex: "89504e47" }));
+    apiMock.prepareEmbedding.mockResolvedValue({ ok: true, prepare_ms: 12 });
+    apiMock.predictMask.mockResolvedValue({ request_id: 2, scores: [0.7], best_index: 0, masks: ["cc"] });
+    apiMock.getSettings.mockResolvedValue(settingsInfo({ autoOutline: true }));
+    apiMock.getUploads.mockResolvedValue({ enabled: false, counts: { waiting: 0, uploading: 0, blocked: 0, failed: 0 }, items: [] });
+    apiMock.autoOutline.mockResolvedValue({ request_id: 1, scores: [0.99, 0.9], best_index: 1, masks: ["aa", "bb"], points, outcome: "found" });
+  });
+
+  afterAll(() => apiMock.getSettings.mockResolvedValue(settingsInfo()));
+
+  async function captureWhenReady() {
+    render(<App />);
+    await waitFor(() => expect(apiMock.getSettings).toHaveBeenCalled());
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Capture" }));
+  }
+
+  it("shows the outline after a capture, waits for the operator to accept it and keeps its points", async () => {
+    await captureWhenReady();
+    expect(await screen.findByText(/If it matches the picture, press Accept Mask/)).toBeInTheDocument();
+    expect(apiMock.autoOutline).toHaveBeenCalledWith("auto-1", 1);
+    // The points came with their masks: no second prediction, and nothing was accepted yet.
+    expect(apiMock.predictMask).not.toHaveBeenCalled();
+    expect(apiMock.acceptMask).not.toHaveBeenCalled();
+    expect(screen.getByText("Prompts: 2")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept Mask" }));
+    expect(await screen.findByText("Sample 001 (P1)")).toBeInTheDocument();
+    expect(apiMock.acceptMask).toHaveBeenCalledWith("auto-1", 1, 1);
+    expect(screen.queryByText(/press Accept Mask/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(apiMock.saveProject).toHaveBeenCalled());
+    expect((apiMock.saveProject.mock.calls[0][1] as { samples: SampleData[] }).samples[0].prompts).toEqual(points);
+
+    // The next capture on the same screen starts again by itself.
+    fireEvent.click(screen.getByRole("button", { name: "Capture" }));
+    await waitFor(() => expect(apiMock.autoOutline).toHaveBeenLastCalledWith("auto-2", 1));
+    expect(await screen.findByText(/If it matches the picture/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Accept Mask" })).toBeEnabled();
+  });
+
+  it("is corrected by clicks, which predict from all points", async () => {
+    await captureWhenReady();
+    await screen.findByText(/If it matches the picture/);
+    fireEvent.click(screen.getByRole("button", { name: "Add Negative" }));
+    await waitFor(() => expect(apiMock.predictMask).toHaveBeenCalledWith("auto-1", [...points, { x: 3, y: 3, label: 0 }], 2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Accept Mask" })).toBeEnabled());
+    expect(screen.queryByText(/If it matches the picture/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Outline automatically" }));
+    await waitFor(() => expect(apiMock.autoOutline).toHaveBeenLastCalledWith("auto-1", 3));
+    expect(await screen.findByText("Prompts: 2")).toBeInTheDocument();
+  });
+
+  it("asks for a closer look when unsure and leaves clicking possible when nothing is found or it fails", async () => {
+    apiMock.autoOutline.mockResolvedValueOnce({ request_id: 1, scores: [0.9], best_index: 0, masks: ["aa"], points, outcome: "unsure" })
+      .mockResolvedValueOnce({ request_id: 1, scores: [], best_index: -1, masks: [], points: [], outcome: "not_found" })
+      .mockRejectedValueOnce(new Error("out of memory"));
+    await captureWhenReady();
+    expect(await screen.findByText(/it may be wrong, for example because of a reflection/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Capture" }));
+    expect(await screen.findByText(/No part was found in the middle/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Accept Mask" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Add Positive" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Accept Mask" })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Capture" }));
+    expect(await screen.findByText(/The automatic outline did not work/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("out of memory");
+    apiMock.predictMask.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Add Positive" }));
+    await waitFor(() => expect(apiMock.predictMask).toHaveBeenCalled());
+  });
+
+  it("ignores an outline that arrives after the capture was cancelled", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    apiMock.autoOutline.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await captureWhenReady();
+    await waitFor(() => expect(apiMock.autoOutline).toHaveBeenCalled());
+    expect(screen.getByText(/Looking for the part in the middle/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => answer({ request_id: 1, scores: [0.9], best_index: 0, masks: ["aa"], points, outcome: "found" }));
+    expect(screen.queryByText(/If it matches the picture/)).not.toBeInTheDocument();
+    expect(screen.getByText("Prompts: 0")).toBeInTheDocument();
+    expect(screen.getByText("Accept Mask")).toBeDisabled();
+  });
+
+  it("stays out of the way when it is switched off", async () => {
+    apiMock.getSettings.mockResolvedValue(settingsInfo({ autoOutline: false }));
+    await captureWhenReady();
+    await waitFor(() => expect(apiMock.prepareEmbedding).toHaveBeenCalled());
+    await act(async () => {});
+    expect(apiMock.autoOutline).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Outline automatically" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Google Drive", () => {
+  const counts = { waiting: 0, uploading: 0, blocked: 0, failed: 0 };
+  const links = [{ kind: "result_pdf", name: "HK-1001_p.pdf", link: "https://drive.google.com/file/d/1/view" }, { kind: "project", name: "HK-1001_p.hkai", link: "https://drive.google.com/file/d/2/view" }];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    window.localStorage.setItem("hkai-language", "en");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    apiMock.getSettings.mockResolvedValue(settingsInfo({ drive: true }));
+    apiMock.getUploads.mockResolvedValue({ enabled: true, counts, items: [] });
+    apiMock.saveProject.mockResolvedValue({ artifacts: { result_pdf: { status: "ready", error: "" }, google_upload: { status: "queued" } } });
+    apiMock.listProjects.mockResolvedValue(["loaded-project"]);
+  });
+
+  afterAll(() => apiMock.getSettings.mockResolvedValue(settingsInfo()));
+
+  it("opens a drawing from Drive, saves under its name and says saved only after Drive confirmed", async () => {
+    apiMock.listDrawings.mockResolvedValue({ drawings: [{ path: "drive-pdf-1", name: "HK-1001", file_name: "HK-1001.pdf", folder: "", size: 1, modified: "2026-12-01T00:00:00Z" }], truncated: false });
+    apiMock.fetchFileAsFile.mockResolvedValue(pdfFile("HK-1001.pdf"));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose Drawing" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "HK-1001" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    apiMock.getUploads.mockResolvedValueOnce({ enabled: true, counts: { ...counts, waiting: 1 }, items: [{ project_id: "p", state: "waiting", code: "", conflict: false, links: [], changed_at: "" }] })
+      .mockResolvedValue({ enabled: true, counts, items: [{ project_id: "p", state: "done", code: "", conflict: true, links, changed_at: "" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(apiMock.saveProject).toHaveBeenCalled());
+    expect(apiMock.saveProject.mock.calls[0][1]).toMatchObject({ project_name: "HK-1001", source_drive_file_id: "drive-pdf-1" });
+    expect(await screen.findByText("Waiting to send to Drive")).toBeInTheDocument();
+    expect(screen.queryByText("Saved in Drive")).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Saved in Drive" }, { timeout: 4000 })).toHaveAttribute("href", links[1].link);
+    expect(screen.getByText(/Somebody had changed the file in Drive/)).toHaveAttribute("title", "HK-1001_p.pdf, HK-1001_p.hkai");
+  });
+
+  it("shows why results are not in Drive yet and sends them again on request", async () => {
+    apiMock.getUploads.mockResolvedValue({ enabled: true, counts: { ...counts, blocked: 1 }, items: [{ project_id: "p", state: "blocked", code: "reconnect", conflict: false, links: [], changed_at: "" }] });
+    apiMock.retryUploads.mockResolvedValue({ enabled: true, counts, items: [] });
+    render(<App />);
+    expect(await screen.findByText(/The Google sign-in has expired/)).toBeInTheDocument();
+    apiMock.getUploads.mockResolvedValue({ enabled: true, counts, items: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
+    await waitFor(() => expect(apiMock.retryUploads).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText(/The Google sign-in has expired/)).not.toBeInTheDocument());
+  });
+
+  it("loads a project from Drive and explains when a copy was opened", async () => {
+    apiMock.listDriveProjects.mockResolvedValue({ files: [{ path: "drive-hkai-1", name: "HK-1001_p", file_name: "HK-1001_p.hkai", folder: "", size: 1, modified: "2026-12-01T00:00:00Z" }], truncated: false });
+    apiMock.openDriveProject.mockResolvedValue({ project_id: "p-drive-copy", result: "copy" });
+    render(<App />);
+    await screen.findByRole("button", { name: "Choose Drawing" });
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Google Drive" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "HK-1001_p" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Load" })[1]);
+    await waitFor(() => expect(apiMock.loadProject).toHaveBeenCalledWith("p-drive-copy"));
+    expect(apiMock.openDriveProject).toHaveBeenCalledWith("drive-hkai-1");
+    expect(await screen.findByText(/The version on this PC was kept/)).toBeInTheDocument();
+    expect(screen.getByText("Sample 001 (P1)")).toBeInTheDocument();
   });
 });
 

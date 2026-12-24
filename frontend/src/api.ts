@@ -143,7 +143,7 @@ export async function fileToHex(file: File): Promise<string> {
 export async function fetchFileAsFile(url: string, fallbackName: string): Promise<File> {
   const res = await fetch(url);
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   const blob = await res.blob();
   const type = blob.type || "image/png";
@@ -229,6 +229,24 @@ export async function predictMask(
   return res.json();
 }
 
+export type OutlineOutcome = "found" | "unsure" | "at_edge" | "not_found";
+
+// Outlines the one part in the middle of a prepared capture without clicks. The
+// answer is an ordinary prediction plus the points that were placed for it.
+export async function autoOutline(captureId: string, requestId: number): Promise<{
+  request_id: number; scores: number[]; best_index: number; masks: string[]; points: PromptPoint[]; outcome: OutlineOutcome;
+}> {
+  const res = await operatorPost("/api/sam/auto-outline", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ capture_id: captureId, request_id: requestId }),
+  });
+  if (!res.ok) {
+    throw await apiError(res);
+  }
+  return res.json();
+}
+
 export async function acceptMask(
   captureId: string,
   requestId: number,
@@ -280,6 +298,8 @@ type ProjectSaveResult = {
     archive: { status: string; error: string };
     // Copy into the folder chosen in settings; "copied" never means uploaded to Drive.
     export_copy?: { status: "disabled" | "copied" | "partial" | "failed"; files: string[]; failed: string[]; error: string };
+    // "queued" only means that the upload was handed over; getUploads tells when Drive has it.
+    google_upload?: { status: "disabled" | "queued" | "failed" };
   };
 };
 
@@ -290,6 +310,8 @@ export async function saveProject(
     selected_page: number;
     overlay_scale: number;
     samples: SampleData[];
+    project_name?: string;
+    source_drive_file_id?: string;
   },
   sourcePdf?: File
 ): Promise<ProjectSaveResult> {
@@ -360,6 +382,8 @@ export async function saveProject(
       selected_page: payload.selected_page,
       overlay_scale: payload.overlay_scale,
       samples: metadataSamples,
+      project_name: payload.project_name ?? "",
+      source_drive_file_id: payload.source_drive_file_id ?? "",
     })
   );
   if (sourcePdf) {
@@ -396,6 +420,8 @@ export async function loadProject(projectId: string): Promise<{
   selected_page: number;
   overlay_scale: number;
   source_pdf_url: string;
+  project_name?: string;
+  source_drive_file_id?: string;
   reserved_sample_ids?: string[];
   samples: Array<{
     sample_id: string;
@@ -459,6 +485,13 @@ export type SettingsValues = {
   drawing_selection: DrawingSelection;
   sam_model: string;
   sam_device: SamDevice;
+  auto_outline: boolean;
+  drawing_source: "local" | "google";
+  // Drive folder IDs. The paths are only for display; the server looks them up itself.
+  google_drawings_folder: string;
+  google_drawings_path: string;
+  google_export_folder: string;
+  google_export_path: string;
 };
 
 export type FolderState = { configured: boolean; ok: boolean; code: string };
@@ -477,7 +510,7 @@ export type SamModelInfo = {
 export type SettingsInfo = {
   editable: boolean;
   settings: SettingsValues;
-  folders: { drawings: FolderState; export: FolderState };
+  folders: { drawings: FolderState; export: FolderState; google_drawings: FolderState; google_export: FolderState };
   sam: { models: SamModelInfo[]; cuda_available: boolean; active_device: string; error: string };
   network: { port: number; lan_addresses: string[]; trusted_cidrs: string[]; operator_lock_seconds: number } | null;
   storage: { projects_dir: string; models_dir: string } | null;
@@ -613,4 +646,73 @@ export async function calibrationAction(path: string, body: object = {}): Promis
 
 export function boardPdfUrl(): string {
   return apiUrl("/api/calibration/board.pdf");
+}
+
+// -- Google Drive. The sign-in and its tokens stay on the server. Errors read "google:<code>".
+export type GoogleStatus = {
+  editable: boolean;
+  state: "no_client" | "signed_out" | "connected" | "reconnect";
+  email: string;
+  connected_at: string;
+  client_id: string;
+  signing_in: boolean;
+  error: string;
+};
+
+export type DriveFolder = { id: string; path: string; parent: string; writable: boolean; readable: boolean };
+
+export type DriveListing = {
+  folder: DriveFolder | null;
+  folders: Array<{ id: string; name: string; kind: "mine" | "shared_drive" | "shared_with_me" | "folder" }>;
+  truncated: boolean;
+};
+
+export type UploadItem = {
+  project_id: string;
+  state: "waiting" | "uploading" | "blocked" | "failed" | "done";
+  code: string;
+  conflict: boolean;
+  links: Array<{ kind: "result_pdf" | "project"; name: string; link: string }>;
+  changed_at: string;
+};
+
+export type UploadStatus = {
+  enabled: boolean;
+  counts: Record<"waiting" | "uploading" | "blocked" | "failed", number>;
+  items: UploadItem[];
+};
+
+async function googleGet<T>(path: string): Promise<T> {
+  const res = await fetch(apiUrl(`/api/google${path}`));
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+async function googlePost<T>(path: string, body?: BodyInit, headers?: HeadersInit): Promise<T> {
+  const res = await operatorPost(`/api/google${path}`, { method: "POST", body, headers });
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+export const getGoogleStatus = () => googleGet<GoogleStatus>("");
+export const startGoogleSignIn = () => googlePost<{ auth_url: string }>("/connect");
+export const cancelGoogleSignIn = () => googlePost<GoogleStatus>("/connect/cancel");
+export const disconnectGoogle = () => googlePost<GoogleStatus>("/disconnect");
+export const browseDrive = (parent: string) => googleGet<DriveListing>(`/folders?parent=${encodeURIComponent(parent)}`);
+export const driveFolderFromLink = (link: string) => googleGet<DriveFolder>(`/folder?link=${encodeURIComponent(link)}`);
+export const getUploads = (projectId = "") => googleGet<UploadStatus>(`/uploads?project_id=${encodeURIComponent(projectId)}`);
+export const retryUploads = () => googlePost<UploadStatus>("/uploads/retry");
+export const listDriveProjects = (query: string) => googleGet<{ files: DrawingEntry[]; truncated: boolean }>(`/projects?query=${encodeURIComponent(query)}`);
+
+export function setGoogleClient(file: File): Promise<GoogleStatus> {
+  const fd = new FormData();
+  fd.append("file", file);
+  return googlePost<GoogleStatus>("/client", fd);
+}
+
+// "copy": the project was changed both here and in Drive, so the Drive version opens beside the local one.
+export type DriveOpenResult = "imported" | "same" | "local_newer" | "copy";
+
+export function openDriveProject(fileId: string): Promise<{ project_id: string; result: DriveOpenResult }> {
+  return googlePost("/projects/open", JSON.stringify({ file_id: fileId }), { "Content-Type": "application/json" });
 }
