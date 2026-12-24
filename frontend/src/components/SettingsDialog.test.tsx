@@ -1,10 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { browseFolders, getSettings, saveSettings, SettingsValidationError, type SettingsInfo } from "../api";
+import { browseFolders, getCalibration, getSettings, saveSettings, SettingsValidationError, type CalibrationStatus, type SettingsInfo } from "../api";
 import { SettingsDialog } from "./SettingsDialog";
 
 vi.mock("../api", () => ({
+  getCalibration: vi.fn(),
+  calibrationAction: vi.fn(),
+  boardPdfUrl: () => "/board.pdf",
+  frameUrl: () => "/frame",
   getSettings: vi.fn(),
   saveSettings: vi.fn(),
   browseFolders: vi.fn(),
@@ -44,13 +48,14 @@ function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
 function renderDialog(props: Partial<React.ComponentProps<typeof SettingsDialog>> = {}) {
   const onClose = vi.fn();
   const onSaved = vi.fn();
-  render(<SettingsDialog language="en" hasActiveSegmentation={false} onClose={onClose} onSaved={onSaved} {...props} />);
+  render(<SettingsDialog language="en" hasActiveSegmentation={false} hasSamples={false} onClose={onClose} onSaved={onSaved} onCalibrationClosed={vi.fn()} {...props} />);
   return { onClose, onSaved };
 }
 
 describe("SettingsDialog", () => {
   beforeEach(() => {
     vi.mocked(getSettings).mockReset();
+    vi.mocked(getCalibration).mockReset().mockRejectedValue(new Error("not needed"));
     vi.mocked(saveSettings).mockReset();
     vi.mocked(browseFolders).mockReset();
     vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -161,6 +166,31 @@ describe("SettingsDialog", () => {
     expect(screen.getAllByText("Shown on the main PC only").length).toBeGreaterThanOrEqual(3);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("summarises the calibration and opens its page without losing unsaved settings", async () => {
+    const calibration = {
+      editable: true, source: "camera", board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
+      lens: { id: "l", created_at: "2026-12-24T10:00:00+09:00", source: "camera", camera_name: "DFK 33UX178" }, plate: null,
+      session: { views: 0, min_views: 8, coverage: [[0]], solved: null },
+      flattening: { state: "none", code: "plate_missing" }, margin_range: [-6, 12], load_error: false,
+    } as CalibrationStatus;
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(getCalibration).mockResolvedValue(calibration);
+    const onCalibrationClosed = vi.fn();
+    const { onClose } = renderDialog({ onCalibrationClosed });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Drawing folder" }), { target: { value: "D:\\new" } });
+    const section = screen.getByRole("region", { name: "Camera calibration" });
+    expect(await within(section).findByText("Done")).toBeInTheDocument();
+    expect(within(section).getByText("Not done")).toBeInTheDocument();
+
+    fireEvent.click(within(section).getByRole("button", { name: "Open camera calibration" }));
+    const page = await screen.findByRole("dialog", { name: "Camera calibration" });
+    fireEvent.keyDown(page, { key: "Escape" });
+    await waitFor(() => expect(page).not.toBeInTheDocument());
+    expect(onCalibrationClosed).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Drawing folder" })).toHaveValue("D:\\new");
   });
 
   it("reports a settings load failure", async () => {

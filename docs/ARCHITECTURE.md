@@ -90,6 +90,10 @@ data/projects/<project_id>/
 
 `data/settings.json` (not part of any project, never committed) holds workstation settings: `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`. A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save from the settings dialog. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
 
+`data/calibration/` (never committed) holds `lens.json` (camera matrix, distortion, the views it came from) and `plate.json` (board corners on the plate, crop margin, on/off). Replaced files are kept in `history/`. Coordinates are unrotated camera pixels. Each file records the camera (model and serial number), picture size and source; the plate also records which lens calibration it belongs to. If any of these do not match, captures stay unflattened and the UI says why.
+
+Picture path with a plate reference: native frame -> one remap (undistort, plane homography, quarter turn towards the preview orientation, crop to the board outline plus margin) -> preview, capture, SAM. The output keeps the camera's own resolution. `GET /api/camera/frame?raw=true` shows the picture before correction.
+
 File naming is based on the saved `files` references; don't assume every filename above is fixed for older projects. `project.json` stores `schema_version` (default 2 for new saves), selected page, overlay scale, sample page, raw contour geometry and style. `backend/app/routers/project.py:_normalize_payload` supplies compatibility defaults.
 
 The archive is created by `ProjectService.create_archive`, and imported through `ProjectService.import_archive`. It checks member count/uncompressed size, paths, required metadata and SHA-256 checksums, then installs into a new project directory. The UI can upload `.hkai` and browse local projects; an existing project ID is not overwritten.
@@ -130,6 +134,10 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 | `GET /api/settings` | Settings view. Main PC (loopback): everything. LAN clients: no folder paths, network or storage details |
 | `POST /api/settings` | Validate and save settings, apply SAM model/device. Main PC only, operator lock required; field errors as `{field, code}` |
 | `GET /api/settings/folders?path=` | Sub-folder listing for the folder chooser. Main PC only |
+| `GET /api/calibration` | Calibration status. LAN clients: read-only |
+| `GET /api/calibration/board.pdf` | Printable A3 board, the same as in HKAI_AIKENSA |
+| `POST /api/calibration/lens/views`, `/lens/views/remove-last`, `/lens/views/clear`, `/lens/solve`, `/lens/save` | Lens step. Main PC only, operator lock required. Refusals are `ok: false` with a `code` |
+| `POST /api/calibration/plate/detect`, `/plate/preview`, `/plate/save`, `/plate/enabled` | Plate step, same rules. Nothing is used before `/plate/save` |
 | `GET /api/drawings?query=` | PDFs under the drawing folder matched by relative path (NFKC, case-insensitive); capped, with `truncated` |
 | `GET /api/drawings/file?path=` | One listed PDF by relative path; rejects absolute paths, `..`, backslashes and non-PDFs |
 
@@ -144,6 +152,7 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 - `DrawingPicker.tsx`: server-side search of the drawing folder by part number / file name; opening a drawing starts a new inspection through the same path as Open PDF.
 - `SettingsDialog.tsx`: loads the settings view on open; editable only when the server says so. It owns no workflow state: `App.tsx` keeps the last settings view and decides which open-drawing controls to show.
 - `SettingsService`: validation and atomic persistence of `data/settings.json`. `sam_models.py`: the list of selectable models and whether each has its package and checkpoint.
+- `CalibrationService`: lens solution, plate reference, when it may be applied, and the cached remap. `CameraService` only calls its `flatten` function.
 - `SamService.configure`: switching model or device drops the loaded model and every cached embedding (they are model-specific) but keeps registered capture images; the UI discards its active capture after such a change.
 - Backend Pydantic models and TS types must be updated together on schema changes; verify legacy normalization.
 - `PdfExportService`: derived document; should never overwrite `source.pdf`.

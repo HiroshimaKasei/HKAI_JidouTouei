@@ -23,3 +23,16 @@ def isolated_settings(tmp_path, monkeypatch):
     for module in ("app.state", "app.routers.project", "app.routers.settings", "app.routers.drawings"):
         monkeypatch.setattr(f"{module}.settings_service", service)
     return service
+
+
+@pytest.fixture(autouse=True)
+def isolated_calibration(tmp_path, monkeypatch):
+    """Never let a test read or replace the workstation's real data/calibration."""
+    import app.state
+    from app.services.calibration_service import CalibrationService
+
+    service = CalibrationService(tmp_path / "isolated-calibration")
+    for module in ("app.state", "app.routers.calibration", "app.routers.camera"):
+        monkeypatch.setattr(f"{module}.calibration_service", service)
+    monkeypatch.setattr(app.state.camera_service, "_flatten", service.flatten)
+    return service

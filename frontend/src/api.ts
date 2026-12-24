@@ -1,4 +1,4 @@
-import type { CameraStatus, PromptPoint, SampleData } from "./types/models";
+import type { CameraStatus, Flattening, PromptPoint, SampleData } from "./types/models";
 
 const BASE = (import.meta.env.VITE_API_BASE ?? (import.meta.env.DEV ? "http://127.0.0.1:8000" : "")).replace(/\/+$/, "");
 const OPERATOR_TOKEN_HEADER = "X-Operator-Token";
@@ -166,8 +166,9 @@ export async function getCameraStatus(): Promise<CameraStatus> {
   return res.json();
 }
 
-export function frameUrl(): string {
-  return apiUrl(`/api/camera/frame?ts=${Date.now()}`);
+// `raw` shows the camera as it is, without flattening and cropping.
+export function frameUrl(raw = false): string {
+  return apiUrl(`/api/camera/frame?${raw ? "raw=true&" : ""}ts=${Date.now()}`);
 }
 
 export async function uploadTestImage(file: File): Promise<CameraStatus> {
@@ -188,7 +189,7 @@ export async function clearTestImage(): Promise<CameraStatus> {
   return res.json();
 }
 
-export async function capture(): Promise<{ capture_id: string; width: number; height: number; mode: string; capture_png_hex: string }> {
+export async function capture(): Promise<{ capture_id: string; width: number; height: number; mode: string; flattened?: boolean; capture_png_hex: string }> {
   const res = await operatorPost("/api/camera/capture", { method: "POST" });
   if (!res.ok) {
     throw new Error(await res.text());
@@ -548,4 +549,68 @@ export async function listDrawings(query: string): Promise<{ drawings: DrawingEn
 
 export function drawingFileUrl(path: string): string {
   return apiUrl(`/api/drawings/file?path=${encodeURIComponent(path)}`);
+}
+
+export type CalibrationRecord = {
+  id: string;
+  created_at: string;
+  source: "camera" | "test";
+  camera_name: string;
+  rms_px?: number;
+  n_views?: number;
+  coverage?: number;
+  warnings?: string[];
+};
+
+export type CalibrationStatus = {
+  editable: boolean;
+  source: "camera" | "test";
+  board: { dictionary: string; squares: number[]; corners: number; printed_square_mm: number };
+  lens: CalibrationRecord | null;
+  plate: (CalibrationRecord & { margin_squares: number; enabled: boolean }) | null;
+  // Coverage rows and columns match the preview: how many views reached each part of it.
+  session: { views: number; min_views: number; coverage: number[][]; solved: CalibrationRecord | null };
+  flattening: Flattening;
+  margin_range: [number, number];
+  load_error: boolean;
+};
+
+// Points are fractions of the preview's width and height.
+export type PlatePreview = {
+  jpeg_base64: string;
+  width: number;
+  height: number;
+  outline: Array<[number, number]>;
+  rms_px: number;
+  warnings: string[];
+};
+
+// A refusal such as "board not visible" is a normal answer with ok = false.
+export type CalibrationAnswer = {
+  ok: boolean;
+  code: string;
+  params: Record<string, number>;
+  status: CalibrationStatus;
+  detection?: { count: number; total: number; points: Array<[number, number]> };
+  preview?: PlatePreview;
+};
+
+export async function getCalibration(): Promise<CalibrationStatus> {
+  const res = await fetch(apiUrl("/api/calibration"));
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+export async function calibrationAction(path: string, body: object = {}): Promise<CalibrationAnswer> {
+  const res = await operatorPost(`/api/calibration/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+export function boardPdfUrl(): string {
+  return apiUrl("/api/calibration/board.pdf");
 }

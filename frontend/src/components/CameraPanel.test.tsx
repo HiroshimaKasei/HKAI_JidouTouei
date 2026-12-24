@@ -110,3 +110,28 @@ describe("CameraPanel coordinate mapping", () => {
     await waitFor(() => expect(input.value).toBe(""));
   });
 });
+
+describe("CameraPanel flattening note", () => {
+  function show(props: Partial<React.ComponentProps<typeof CameraPanel>>) {
+    render(<CameraPanel frozenImageHex="" frozenSize={null} promptPoints={[]} maskHex="" cameraStatus={null}
+      segmentationReady={false} onAddPoint={vi.fn()} onOpenImage={vi.fn()} onReturnToLive={vi.fn()} language="en" {...props} />);
+  }
+  const camera = { camera_available: true, camera_connected: true, camera_name: "DFK 33UX178", mode: "camera" as const, last_error: "" };
+
+  it.each([
+    [{ state: "on" as const, code: "" }, "Flattening and cropping: on"],
+    [{ state: "problem" as const, code: "other_camera" }, "Flattening is not in use: This is not the camera that was calibrated. Calibrate again."],
+    [{ state: "none" as const, code: "plate_missing" }, "The plate is not registered. In Settings, open Camera calibration and lay the A3 board on the plate."],
+  ])("tells the operator about %o", (flattening, text) => {
+    show({ cameraStatus: { ...camera, flattening } });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("stays silent when calibration was never started, and describes a frozen picture by how it was taken", () => {
+    show({ cameraStatus: { ...camera, flattening: { state: "none", code: "lens_missing" } } });
+    expect(document.querySelector(".flattening-note")).toBeNull();
+    show({ cameraStatus: { ...camera, flattening: { state: "on", code: "" } }, frozenImageHex: "89504e47", frozenSize: { width: 2, height: 3 }, frozenFlattened: true });
+    expect(screen.getByText("Flattened and cropped picture")).toBeInTheDocument();
+    expect(screen.queryByText("Flattening and cropping: on")).not.toBeInTheDocument();
+  });
+});

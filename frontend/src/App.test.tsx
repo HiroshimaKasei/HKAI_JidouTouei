@@ -93,6 +93,10 @@ const apiMock = vi.hoisted(() => {
     resolveApiPath: vi.fn((u: string) => u),
     resolvePdfUrl: vi.fn((u: string) => u),
     getSettings: vi.fn(),
+    getCalibration: vi.fn(),
+    calibrationAction: vi.fn(),
+    boardPdfUrl: vi.fn(() => "/api/calibration/board.pdf"),
+    frameUrl: vi.fn(() => "/api/camera/frame"),
     saveSettings: vi.fn(),
     browseFolders: vi.fn(),
     listDrawings: vi.fn(),
@@ -124,6 +128,11 @@ function settingsInfo(overrides: { editable?: boolean; drawingsConfigured?: bool
   };
 }
 apiMock.getSettings.mockResolvedValue(settingsInfo());
+apiMock.getCalibration.mockResolvedValue({
+  editable: true, source: "camera", board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
+  lens: null, plate: null, session: { views: 0, min_views: 8, coverage: [[0]], solved: null },
+  flattening: { state: "none", code: "lens_missing" }, margin_range: [-6, 12], load_error: false,
+});
 
 vi.mock("./api", () => apiMock);
 
@@ -546,6 +555,19 @@ describe("settings and drawing folder", () => {
     await waitFor(() => expect(apiMock.getSettings).toHaveBeenCalled());
     expect(document.querySelector('input[type="file"][accept="application/pdf"]')).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("refreshes the camera state after calibration without touching accepted samples", async () => {
+    render(<App />);
+    await createSample();
+    apiMock.getCameraStatus.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open camera calibration" }));
+    const page = await screen.findByRole("dialog", { name: "Camera calibration" });
+    expect(await screen.findByText(/already has accepted contours/)).toBeInTheDocument();
+    fireEvent.keyDown(page, { key: "Escape" });
+    await waitFor(() => expect(apiMock.getCameraStatus).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: /Sample 001/, pressed: true })).toBeInTheDocument();
   });
 
   it("opens a drawing from the folder as a new inspection and saves it as the source PDF", async () => {

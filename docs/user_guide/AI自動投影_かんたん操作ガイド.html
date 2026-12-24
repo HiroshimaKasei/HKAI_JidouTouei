@@ -31,6 +31,7 @@ h3 { margin-bottom: 2mm; font-size: 15pt; line-height: 1.35; }
 .short { max-height: 52mm; }
 .picker { max-height: 34mm; margin: 2mm 0; }
 .settings-shot { max-height: 78mm; }
+.cal-shot { max-height: 68mm; background: white; }
 .diagram.compact { min-height: 0; padding: 2mm; margin-bottom: 2mm; }
 .diagram.compact svg { width: 14mm; height: 12mm; }
 .card .note { margin-bottom: 0; }
@@ -74,7 +75,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
   <symbol id="mouse-right" viewBox="0 0 36 48"><rect x="4" y="2" width="28" height="44" rx="13" fill="#eaf2f6" stroke="#315f78" stroke-width="2"/><path d="M19 3q12 0 12 15v4H19z" fill="#315f78"/><path d="M4 23h28" stroke="#315f78"/></symbol>
   <symbol id="file" viewBox="0 0 80 64"><path d="M19 3h31l13 13v44H19z" fill="white" stroke="#315f78" stroke-width="3"/><path d="M49 4v14h13M28 34h25m-25 9h20" fill="none" stroke="#7696a6" stroke-width="3"/></symbol>
 </defs></svg>
-<nav aria-label="目次"><b>目次</b><a href="#install">① 初期設定</a><a href="#start">② 起動</a><a href="#mask">③ 輪郭抽出</a><a href="#align">④ 配置</a><a href="#save">⑤ 保存</a><a href="#resume">⑥ 再開・終了</a><a href="#settings">⑦ 設定</a></nav>
+<nav aria-label="目次"><b>目次</b><a href="#install">① 初期設定</a><a href="#start">② 起動</a><a href="#mask">③ 輪郭抽出</a><a href="#align">④ 配置</a><a href="#save">⑤ 保存</a><a href="#resume">⑥ 再開・終了</a><a href="#settings">⑦ 設定</a><a href="#calibration">⑧ カメラ校正</a></nav>
 
 <section class="sheet" id="install">
   <div class="eyebrow"><span>AI自動投影 ｜ 図でわかる操作手順書</span><span>初回のみ · メインPC</span></div>
@@ -85,9 +86,9 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <article class="card"><div class="diagram"><svg aria-hidden="true"><use href="#terminal"/></svg><code>setup_workstation.bat</code></div><h3><span class="num">2</span>ダブルクリック</h3><p>インターネットに接続します。必要な部品のインストールを待ちます。</p></article>
     <article class="card"><div class="diagram"><img src="assets/shortcut.png" alt="笑顔の青いカメラアイコン"><b>AI自動投影</b></div><h3><span class="num">3</span>完了を確認</h3><p>「ソフトの準備完了！」が目印です。デスクトップにアイコンができます。</p></article>
   </div>
-  <div class="note"><b>実機を使う前に、管理担当者へ</b><br>撮影にはカメラドライバーが必要です。輪郭抽出にはモデルが必要です。<br>配置先：<code>models\sam_vit_b_01ec64.pth</code><br>図面フォルダー、保存結果のコピー先、モデルの切り替えは「⑦ 設定」で行います。</div>
+  <div class="note"><b>実機を使う前に、管理担当者へ</b><br>撮影にはカメラドライバーが必要です。輪郭抽出にはモデルが必要です。<br>配置先：<code>models\sam_vit_b_01ec64.pth</code><br>図面フォルダー、保存結果のコピー先、モデルの切り替えは「⑦ 設定」、カメラの校正は「⑧ カメラ校正」で行います。</div>
   <p class="tiny">途中で止まったとき：エラーを控えます。担当者に確認し、直してからもう一度実行します。</p>
-  <footer><span>初期設定 → 起動 → 輪郭抽出 → 配置 → 保存 → 再開・終了</span><span>1 / 7</span></footer>
+  <footer><span>初期設定 → 起動 → 輪郭抽出 → 配置 → 保存 → 再開・終了</span><span>1 / 8</span></footer>
 </section>
 
 <section class="sheet" id="start">
@@ -99,7 +100,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <article class="card"><h3><span class="num">1</span>図面を選ぶ</h3><img class="shot strip" src="assets/open-drawing.png" alt="図面パネル右上に「図面を選ぶ」と「PDFを開く」"><p>「図面を選ぶ」を押します。品番で検索し、「開く」を押します。</p><img class="shot picker" src="assets/choose-drawing.png" alt="図面を選択する画面。検索欄に品番を入力し、一覧から選んで「開く」を押す。"><p class="tiny">手元のPDFを使うときは「PDFを開く」です。<br>表示されるボタンは設定で変わります（⑦）。</p>
     <hr class="rule"><h3><span class="num">2</span>画像を固定する</h3><img class="shot strip" src="assets/capture.png" alt="カメラ見出しの右に「撮影」"><p>部品を映し、「撮影」を押します。</p><p class="tiny">画像ファイルを使うときは、カメラの下の「画像を開く」→「撮影」です。</p></article>
   </div>
-  <footer><span>アイコンが消えたら：アプリのフォルダー内で create_desktop_shortcut.bat を実行。</span><span>2 / 7</span></footer>
+  <footer><span>アイコンが消えたら：アプリのフォルダー内で create_desktop_shortcut.bat を実行。</span><span>2 / 8</span></footer>
 </section>
 
 <section class="sheet" id="mask">
@@ -111,7 +112,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <figure class="card"><h3><span class="num">2</span>候補を見て、確定する</h3><img class="shot tall" src="assets/accept.png" alt="セグメンテーション欄。候補の選択、マスクの見本、その下に「マスクを確定」。"><figcaption>形が違うときは点を追加します。または「候補」を切り替えます。</figcaption><div class="steps"><b>形を確認</b> → <b>マスクを確定</b></div></figure>
   </div>
   <div class="note"><b>撮影だけでは保存されません。</b>「マスクを確定」を押すと、編集パネルの「サンプル一覧」に追加されます。</div>
-  <footer><span>点を間違えたら：カメラ側の「操作を元に戻す」で直前の点を消します。</span><span>3 / 7</span></footer>
+  <footer><span>点を間違えたら：カメラ側の「操作を元に戻す」で直前の点を消します。</span><span>3 / 8</span></footer>
 </section>
 
 <section class="sheet" id="align">
@@ -123,7 +124,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <figure class="card"><h3>右のパネルで見え方を整える</h3><img class="shot tall" src="assets/style.png" alt="サンプル一覧、配置、色・線種・線幅の編集欄"><figcaption>「配置」で位置と角度を数値入力できます。<br>「輪郭線の設定」で色・線種・太さを選べます。</figcaption><p class="tiny">「非表示」にした輪郭は結果PDFに出ません。</p></figure>
   </div>
   <div class="note"><b>表示だけ動かすとき：</b> ホイールで拡大・縮小。中ボタンドラッグで画面移動。<br>「輪郭を中央表示」は輪郭の位置を変えません。表示倍率は実寸の校正ではありません。</div>
-  <footer><span>新しいサンプルは直前のサンプルの配置を引き継ぎます。</span><span>4 / 7</span></footer>
+  <footer><span>新しいサンプルは直前のサンプルの配置を引き継ぎます。</span><span>4 / 8</span></footer>
 </section>
 
 <section class="sheet" id="save">
@@ -137,7 +138,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
   </div>
   <div class="note ok"><b>コピー先フォルダの設定時：</b> 保存のたびに結果PDFと .hkai をコピーします。失敗しても、検査はメインPCに保存されています。</div>
   <div class="note"><b>「変更なし」でもPDFの成功とは限りません。</b> 出力エラーが出たら内容を確認します。PDFボタンがなければ、結果PDFは取得できません。</div>
-  <footer><span>保存中に編集したとき：「未保存の変更あり」が残ります。もう一度「保存」を押します。</span><span>5 / 7</span></footer>
+  <footer><span>保存中に編集したとき：「未保存の変更あり」が残ります。もう一度「保存」を押します。</span><span>5 / 8</span></footer>
 </section>
 
 <section class="sheet" id="resume">
@@ -150,7 +151,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
   </div>
   <div class="note ok"><b>終了の順番</b><div class="steps"><b>保存を確認</b> → <b>ブラウザーを閉じる</b> → <b>必要ならサーバーを停止</b></div>タブを閉じてもサーバーは動きます。他の人が使っていないことを確認し、メインPCで <code>stop_operator.bat</code> を実行します。</div>
   <p class="tiny">カメラが映らない：ケーブルとドライバーを確認します。輪郭抽出できない：画面のエラーを控え、担当者にモデルの配置を確認します。</p>
-  <footer><span>次回はデスクトップの「AI自動投影」から。セットアップのやり直しは不要です。</span><span>6 / 7</span></footer>
+  <footer><span>次回はデスクトップの「AI自動投影」から。セットアップのやり直しは不要です。</span><span>6 / 8</span></footer>
 </section>
 
 <section class="sheet" id="settings">
@@ -162,7 +163,20 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <figure class="card"><h3><span class="num">2</span>輪郭抽出のモデル（SAM）</h3><img class="shot settings-shot" src="assets/settings-sam.png" alt="設定画面のSAMモデル欄。モデルの一覧と「使用可」「モデルファイルが必要」などの状態、計算デバイス。"><figcaption>選べるのは「使用可」だけです。変更すると作業中の撮影は破棄されます。<br>変更後は、実際の部品で輪郭を確認してから使います。</figcaption></figure>
   </div>
   <div class="note"><b>Google ドライブを使うとき：</b> パソコン版 Google ドライブで同期しているフォルダーを指定できます。アプリが行うのは、そのフォルダーへのコピーまでです。<br>Google へのアップロードが終わったかどうかは、アプリでは分かりません。同期の状態は Google ドライブ側で確認します。</div>
-  <footer><span>画面例のフォルダー名は例です。他の社内PCでは確認のみで、フォルダーの場所は表示されません。ネットワーク欄は表示のみです。</span><span>7 / 7</span></footer>
+  <footer><span>画面例のフォルダー名は例です。他の社内PCでは確認のみで、フォルダーの場所は表示されません。ネットワーク欄は表示のみです。</span><span>7 / 8</span></footer>
+</section>
+
+<section class="sheet" id="calibration">
+  <div class="eyebrow"><span>AI自動投影 ｜ カメラ校正</span><span>メインPC · 管理担当者</span></div>
+  <h2>⑧ カメラを校正して、プレートを登録する</h2>
+  <p class="lead">画像の歪みと傾きを直し、プレートの決まった範囲を切り抜きます。「設定」→「カメラ校正を開く」を押します。</p>
+  <div class="note" style="margin-top:0"><b><span class="num">1</span>A3のArUcoボードを用意する</b>　HKAI_AIKENSA のレンズ校正用A3ボードをそのまま使えます。<br>ないときは画面からPDFをダウンロードし、A3・横向き・100%で印刷して、反らない平らな板に貼ります。</div>
+  <div class="grid">
+    <figure class="card"><h3><span class="num">2</span>ボードを動かして、レンズを校正</h3><img class="shot cal-shot" src="assets/calibration-lens.png" alt="レンズの校正画面。左はボードが写ったカメラ画像、右は枚数と「自動で撮影」「計算する」ボタン。"><figcaption>「自動で撮影」を押し、傾けて止めます。赤い部分をなくします。<br>8枚以上で「計算する」→「このレンズ校正を保存」。</figcaption></figure>
+    <figure class="card"><h3><span class="num">3</span>ボードをプレートに置いて、登録</h3><img class="shot cal-shot" src="assets/calibration-plate.png" alt="プレートの登録画面。左は斜めに写ったボードと青い枠、右はまっすぐに補正して切り抜いた画像と「この範囲で登録」ボタン。"><figcaption>「ボードを検出」→ 切り抜きを確認 →「この範囲で登録」。<br>登録したらボードを外します。次の撮影から補正されます。</figcaption></figure>
+  </div>
+  <div class="note ok"><b>やり直すとき：</b> カメラやプレートが動いたら <b>3</b> だけ。レンズ・ピント・カメラを変えたら <b>2</b> と <b>3</b>。新しい検査から使います。</div>
+  <footer><span>寸法（mm）の精度を保証するものではありません。ボードと同じ高さの面だけが正しく補正されます。</span><span>8 / 8</span></footer>
 </section>
 </body>
 </html>

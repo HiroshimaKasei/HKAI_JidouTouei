@@ -8,6 +8,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT_DIR / "data"
 PROJECTS_DIR = DATA_DIR / "projects"
 SETTINGS_FILE = DATA_DIR / "settings.json"
+CALIBRATION_DIR = DATA_DIR / "calibration"
 MODELS_DIR = ROOT_DIR / "models"
 FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"
 

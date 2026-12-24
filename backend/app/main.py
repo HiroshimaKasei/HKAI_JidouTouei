@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import FRONTEND_DIST_DIR, TRUSTED_LAN_CIDRS
-from app.routers import camera, drawings, health, project, sam, session, settings
+from app.routers import calibration, camera, drawings, health, project, sam, session, settings
 from app.state import camera_service
 
 app = FastAPI(title="AI自動投影 API", version="0.2.0")
@@ -53,6 +53,7 @@ app.include_router(camera.router)
 app.include_router(sam.router)
 app.include_router(project.router)
 app.include_router(settings.router)
+app.include_router(calibration.router)
 app.include_router(drawings.router)
 
 

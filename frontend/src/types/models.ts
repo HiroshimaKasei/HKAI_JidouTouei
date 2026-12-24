@@ -37,10 +37,14 @@ export type SampleData = {
   contourBwFile?: string;
 };
 
+// Flattening and cropping by the plate reference (settings > camera calibration).
+export type Flattening = { state: "none" | "off" | "on" | "problem"; code: string };
+
 export type CameraStatus = {
   camera_available: boolean;
   camera_connected: boolean;
   camera_name: string;
   mode: "camera" | "test";
   last_error: string;
+  flattening?: Flattening;
 };

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from fastapi.responses import JSONResponse, Response
 
 from app.routers._operator_guard import require_operator_lock
-from app.state import camera_service, sam_service
+from app.state import calibration_service, camera_service, sam_service
 
 router = APIRouter(prefix="/api/camera", tags=["camera"])
 
@@ -18,15 +18,24 @@ class CameraOrientationRequest(BaseModel):
     orientation_deg: int
 
 
+def _status() -> dict[str, object]:
+    source = camera_service.source_info()
+    return {
+        **camera_service.status(),
+        "flattening": calibration_service.flattening(source["source"], source["camera_key"], source["size"]),
+    }
+
+
 @router.get("/status")
 def status() -> dict[str, object]:
-    return camera_service.status()
+    return _status()
 
 
 @router.get("/frame")
-def frame() -> Response:
+def frame(raw: bool = False) -> Response:
+    """Live preview. `raw` skips flattening and cropping (calibration page)."""
     try:
-        img = camera_service.get_live_preview_frame()
+        img = camera_service.get_live_preview_frame(raw=raw)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
@@ -41,7 +50,7 @@ def set_orientation(request: CameraOrientationRequest, _token: str = Depends(req
         camera_service.set_orientation(request.orientation_deg)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return camera_service.status()
+    return _status()
 
 
 @router.post("/test-image")
@@ -58,7 +67,7 @@ async def upload_test_image(_token: str = Depends(require_operator_lock), file: 
         camera_service.set_test_image(tmp_path)
     finally:
         tmp_path.unlink(missing_ok=True)
-    return camera_service.status()
+    return _status()
 
 
 @router.post("/capture")
@@ -78,6 +87,7 @@ def capture(_token: str = Depends(require_operator_lock)) -> JSONResponse:
             "width": w,
             "height": h,
             "mode": cap.mode,
+            "flattened": cap.flattened,
             "capture_png_hex": buf.tobytes().hex(),
         }
     )
@@ -86,4 +96,4 @@ def capture(_token: str = Depends(require_operator_lock)) -> JSONResponse:
 @router.post("/test-image/clear")
 def clear_test_image(_token: str = Depends(require_operator_lock)) -> dict[str, object]:
     camera_service.clear_test_mode()
-    return camera_service.status()
+    return _status()

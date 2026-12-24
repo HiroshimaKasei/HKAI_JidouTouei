@@ -38,7 +38,7 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 - Drawing search walks the folder on every query (capped at 20,000 PDFs, 200 results). A very large or slow Drive folder may need an index later.
 - SAM 2.1 Tiny ran for real on the development PC (native Windows, CPU, `sam2` commit `2b90b9f`): on a synthetic 2048×3072 image an embedding took about 1.1 s against about 4.5 s for SAM ViT-B, prediction about 70 ms, with matching masks on simple dark-on-light shapes. That is a speed and wiring check, not evidence about real camera shadows. Small, Base+ and Large, CUDA, and the factory PC are unverified. The adapter relies on private `SAM2ImagePredictor` attributes (`_features`, `_orig_hw`) to cache embeddings per capture, so re-run the real-model test after upgrading `sam2`. Meta documents SAM 2 for GPU/WSL; native Windows CPU worked here but is not a supported configuration upstream.
 - Network values (port, allowed IP ranges, lock timeout) are shown read-only; they still come from environment variables.
-- The operator guide (HTML and PDF) does not yet describe Settings or the Choose Drawing button, and its overview screenshot predates the theme, language and settings header controls.
+- The operator guide describes Settings, Choose Drawing and camera calibration; its wording has not been reviewed by an operator.
 
 ## P2: Camera input and hardware checks
 
@@ -65,3 +65,12 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 8. Japanese default + live language switching and readable labels.
 9. One operator only, LAN allowed clients only, no public exposure.
 10. Windows launcher, camera driver and SAM checkpoint verified on the actual deployment PC.
+
+## Camera calibration and plate reference (added)
+
+- Verified with a simulated camera only: known distortion was recovered and points on a slanted plate landed on an even grid within 0.5 px. The DFK 33UX178, a printed board, factory lighting and depth of focus at the working distance are not verified.
+- Only the plane of the board is corrected. A part or shadow at another height is shifted and scaled, and nothing detects this.
+- Nothing notices when the camera or plate is moved after registration. The guide tells operators to register again.
+- Captures before and after a new plate reference differ in position and size. The calibration page warns when the open inspection has contours, but nothing blocks mixing them, and projects do not record whether a capture was flattened.
+- OpenCV's ChArUco detector drops the whole board when one marker is misread elsewhere in the picture; strays are filtered out first. It also places all corners about 0.4 px off, a constant shift that does not affect shape. HKAI_AIKENSA uses the unfiltered detector.
+- A calibration made from opened images is used for opened images only. An opened image with the camera's exact unrotated size is treated as a raw picture of that camera and flattened.

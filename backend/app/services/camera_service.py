@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 import threading
 import time
 import uuid
@@ -10,17 +10,23 @@ import uuid
 import cv2
 import numpy as np
 
+from app.services.calibration_service import NativeFrame
+
 
 @dataclass
 class CaptureFrame:
     capture_id: str
     image: np.ndarray
     mode: str
+    # True when the plate reference flattened and cropped this picture.
+    flattened: bool = False
 
 
 class CameraService:
-    def __init__(self) -> None:
+    def __init__(self, flatten: Callable[[NativeFrame], np.ndarray | None] | None = None) -> None:
         self._lock = threading.RLock()
+        self._flatten = flatten
+        self._camera_key = ""
         self._test_mode_image: np.ndarray | None = None
         self._last_capture: CaptureFrame | None = None
         self._latest_native_frame: np.ndarray | None = None
@@ -119,10 +125,14 @@ class CameraService:
 
         name = str(getattr(device, "model_name", "") or getattr(device, "display_name", "") or "IC4 Camera")
 
+        # Identifies the physical camera, so a calibration is not used with another one.
+        serial = str(getattr(device, "serial", "") or "")
+
         with self._lock:
             self._grabber = grabber
             self._snap_sink = snap_sink
             self._camera_name = name
+            self._camera_key = f"{name}:{serial}"
             self._connected = True
             self._last_error = ""
 
@@ -256,16 +266,44 @@ class CameraService:
             self._test_mode_image = None
         self._start_worker()
 
-    def _current_native_frame(self) -> np.ndarray:
+    def source_info(self) -> dict[str, Any]:
+        """Where pictures currently come from; `size` is None until a frame has arrived."""
         with self._lock:
-            if self._test_mode_image is not None:
-                return self._rotate(self._test_mode_image.copy(), getattr(self, "_orientation_deg", 90))
-            if self._latest_native_frame is not None:
-                return self._rotate(self._latest_native_frame.copy(), getattr(self, "_orientation_deg", 90))
-        raise RuntimeError("No camera frame available. Connect camera or load TEST MODE image.")
+            test = self._test_mode_image is not None
+            image = self._test_mode_image if test else self._latest_native_frame
+            return {
+                "source": "test" if test else "camera",
+                "camera_key": "" if test else getattr(self, "_camera_key", ""),
+                "size": None if image is None else (image.shape[1], image.shape[0]),
+                "orientation_deg": getattr(self, "_orientation_deg", 90),
+            }
 
-    def get_live_preview_frame(self, max_width: int = 1280) -> np.ndarray:
-        frame = self._current_native_frame()
+    def native_frame(self) -> NativeFrame:
+        """The current frame before rotation, as calibration needs it."""
+        with self._lock:
+            test = self._test_mode_image is not None
+            image = self._test_mode_image if test else self._latest_native_frame
+            if image is None:
+                raise RuntimeError("No camera frame available. Connect camera or load TEST MODE image.")
+            return NativeFrame(
+                image=image.copy(),
+                source="test" if test else "camera",
+                camera_key="" if test else getattr(self, "_camera_key", ""),
+                camera_name=self._camera_name,
+                orientation_deg=getattr(self, "_orientation_deg", 90),
+            )
+
+    def _current_frame(self, raw: bool = False) -> tuple[np.ndarray, str, bool]:
+        """(picture in display orientation, mode, flattened). Preview and capture share this."""
+        frame = self.native_frame()
+        flatten = getattr(self, "_flatten", None)
+        flat = None if raw or flatten is None else flatten(frame)
+        if flat is not None:
+            return flat, frame.source, True
+        return self._rotate(frame.image, frame.orientation_deg), frame.source, False
+
+    def get_live_preview_frame(self, max_width: int = 1280, raw: bool = False) -> np.ndarray:
+        frame, _mode, _flattened = self._current_frame(raw=raw)
         h, w = frame.shape[:2]
         if w <= max_width:
             return frame
@@ -277,9 +315,8 @@ class CameraService:
         return self.get_live_preview_frame(max_width=max_width)
 
     def capture(self) -> CaptureFrame:
-        frame = self._current_native_frame()
-        mode = "test" if self._test_mode_image is not None else "camera"
-        capture = CaptureFrame(capture_id=uuid.uuid4().hex, image=frame, mode=mode)
+        frame, mode, flattened = self._current_frame()
+        capture = CaptureFrame(capture_id=uuid.uuid4().hex, image=frame, mode=mode, flattened=flattened)
         with self._lock:
             self._last_capture = capture
         return capture

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { frameUrl } from "../api";
+import { flatteningProblem } from "../calibrationText";
 import { translate, type Language } from "../i18n";
 import type { CameraStatus, PromptPoint } from "../types/models";
 
@@ -11,6 +12,8 @@ type Props = {
   promptPoints: PromptPoint[];
   maskHex: string;
   cameraStatus: CameraStatus | null;
+  // Whether the frozen picture was flattened; null when that is not known.
+  frozenFlattened?: boolean | null;
   segmentationReady: boolean;
   onAddPoint: (p: PromptPoint) => void;
   onOpenImage: (file: File) => Promise<void>;
@@ -30,6 +33,7 @@ export function CameraPanel({
   promptPoints,
   maskHex,
   cameraStatus,
+  frozenFlattened = null,
   segmentationReady,
   onAddPoint,
   onOpenImage,
@@ -181,6 +185,17 @@ export function CameraPanel({
     );
   });
 
+  const flattening = cameraStatus?.flattening;
+  function flatteningNote() {
+    if (frozenImageHex) {
+      return frozenFlattened ? <p className="flattening-note">{translate(language, "calPictureFlattened")}</p> : null;
+    }
+    if (flattening?.state === "on") return <p className="flattening-note">{translate(language, "calOn")}</p>;
+    if (flattening?.state === "problem") return <p className="flattening-note warn" role="status">{flatteningProblem(language, flattening.code)}</p>;
+    if (flattening?.code === "plate_missing") return <p className="flattening-note warn" role="status">{translate(language, "calPlateReminder")}</p>;
+    return null;
+  }
+
   return (
     <div className="panel camera-panel">
       <div className="panel-title"><h2>{translate(language, "camera")}</h2>{headerAction}</div>
@@ -189,6 +204,7 @@ export function CameraPanel({
         <strong>{translate(language, frozenImageHex ? "frozenCapture" : !cameraStatus ? "cameraUnavailable" : cameraStatus.mode === "test" ? "loadedSource" : "liveSource")}</strong>
         {cameraStatus?.mode === "camera" && !cameraStatus.camera_connected ? <span className="warn">{translate(language, "reconnecting")}</span> : null}
       </div>
+      {flatteningNote()}
       <div
         ref={wrapperRef}
         className="camera-canvas"

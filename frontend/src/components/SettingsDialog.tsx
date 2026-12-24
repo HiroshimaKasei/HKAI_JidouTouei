@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 
 import {
   browseFolders,
+  getCalibration,
   getSettings,
   saveSettings,
   SettingsValidationError,
+  type CalibrationStatus,
   type DrawingSelection,
   type FolderListing,
   type FolderState,
@@ -13,15 +15,20 @@ import {
   type SettingsInfo,
   type SettingsValues,
 } from "../api";
+import { flatteningProblem } from "../calibrationText";
 import { useModalDialog } from "../hooks/useModalDialog";
 import { translate, type Language, type TranslationKey } from "../i18n";
+import { CalibrationDialog } from "./CalibrationDialog";
 
 type Props = {
   language: Language;
   // True while a frozen capture / SAM prompts exist; changing the model discards them.
   hasActiveSegmentation: boolean;
+  hasSamples: boolean;
   onClose: () => void;
   onSaved: (info: SettingsInfo) => void;
+  // Calibration is stored as soon as it is made, not by the Save button here.
+  onCalibrationClosed: () => void;
 };
 
 const ERROR_KEYS: Record<string, TranslationKey> = {
@@ -87,7 +94,7 @@ function FolderChooser({ language, start, onChoose, onCancel }: {
   );
 }
 
-export function SettingsDialog({ language, hasActiveSegmentation, onClose, onSaved }: Props) {
+export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, onClose, onSaved, onCalibrationClosed }: Props) {
   const [info, setInfo] = useState<SettingsInfo | null>(null);
   const [form, setForm] = useState<SettingsValues | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -95,6 +102,8 @@ export function SettingsDialog({ language, hasActiveSegmentation, onClose, onSav
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [browsing, setBrowsing] = useState<FolderField | null>(null);
+  const [calibration, setCalibration] = useState<CalibrationStatus | null>(null);
+  const [calibrating, setCalibrating] = useState(false);
   const { dialogRef, onKeyDown } = useModalDialog(onClose, saving);
   const t = (key: TranslationKey) => translate(language, key);
   const editable = Boolean(info?.editable);
@@ -110,6 +119,14 @@ export function SettingsDialog({ language, hasActiveSegmentation, onClose, onSav
     });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (calibrating) return;
+    let active = true;
+    // Only a summary: the rest of the settings work without it.
+    void getCalibration().then((loaded) => { if (active) setCalibration(loaded); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [calibrating]);
 
   function update(patch: Partial<SettingsValues>) {
     setForm((current) => (current ? { ...current, ...patch } : current));
@@ -202,7 +219,25 @@ export function SettingsDialog({ language, hasActiveSegmentation, onClose, onSav
   ];
   const devices: Array<[SamDevice, TranslationKey]> = [["auto", "deviceAuto"], ["cpu", "deviceCpu"], ["cuda", "deviceCuda"]];
 
+  function calibrationSummary() {
+    if (!calibration) return null;
+    const { lens, plate, flattening } = calibration;
+    return (
+      <dl className="settings-facts">
+        <dt>{t("calLensStep")}</dt>
+        <dd><span className={lens ? "status-chip ok" : "status-chip"}>{t(lens ? "calDone" : "calNotDone")}</span></dd>
+        <dt>{t("calPlateStep")}</dt>
+        <dd>
+          {flattening.state === "problem"
+            ? <span className="status-chip bad">{flatteningProblem(language, flattening.code)}</span>
+            : <span className={flattening.state === "on" ? "status-chip ok" : "status-chip"}>{t(!plate ? "calNotDone" : flattening.state === "off" ? "calOff" : "calDone")}</span>}
+        </dd>
+      </dl>
+    );
+  }
+
   return (
+    <>
     <div className="dialog-backdrop">
       <div ref={dialogRef} className="dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabIndex={-1} onKeyDown={onKeyDown}>
         <h2 id="settings-title">{t("settings")}</h2>
@@ -247,6 +282,15 @@ export function SettingsDialog({ language, hasActiveSegmentation, onClose, onSav
                   <span>{t("exportArchive")}</span>
                 </label>
               </fieldset>
+            </section>
+
+            <section className="settings-section" aria-labelledby="settings-calibration">
+              <h3 id="settings-calibration">{t("calTitle")}</h3>
+              <p className="hint">{t("calSummary")}</p>
+              {calibrationSummary()}
+              <div className="settings-field">
+                <button type="button" onClick={() => setCalibrating(true)}>{t("calOpen")}</button>
+              </div>
             </section>
 
             <section className="settings-section" aria-labelledby="settings-sam">
@@ -313,5 +357,8 @@ export function SettingsDialog({ language, hasActiveSegmentation, onClose, onSav
         </div>
       </div>
     </div>
+    {/* Beside the settings dialog, not inside it: unsaved settings stay as they are. */}
+    {calibrating ? <CalibrationDialog language={language} hasSamples={hasSamples} onClose={() => { setCalibrating(false); onCalibrationClosed(); }} /> : null}
+    </>
   );
 }

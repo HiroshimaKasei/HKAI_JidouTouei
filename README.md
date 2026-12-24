@@ -4,7 +4,7 @@
 
 ## はじめに ｜ 日本語の操作手順書
 
-**[図でわかる操作手順書（PDF・全7ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
+**[図でわかる操作手順書（PDF・全8ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
 
 | やりたいこと | ページ |
 |---|---|
@@ -33,6 +33,7 @@ The current UI uses **Camera | PDF Overlay | Inspector** resizable panels. Langu
 - Undo/redo for sample editing and numeric placement in display pixels. Hidden samples remain editable but are omitted from PDF output; their contour DXF is retained.
 - Single active operator lease; LAN allowlist; one-click Windows daily launch.
 - Settings dialog, changeable only on the main PC: drawing folder with search by part number, copy-to folder for saved results, SAM model and compute device. Both folders can be Google Drive for desktop folders; that program does the syncing, not this app.
+- Camera calibration in Settings with the A3 ChArUco board of HKAI_AIKENSA (24×16, `DICT_4X4_250`): first the lens, then the same board on the plate as the reference that flattens and crops every capture. The printable board PDF is on that page. It straightens pictures; it is not a dimensional calibration.
 
 ### Not available yet
 

@@ -24,6 +24,8 @@ Build a reliable, approachable Windows 11 factory workstation for overlaying a c
 | Settings dialog and drawing picker (by part number) | `frontend/src/components/SettingsDialog.tsx`, `frontend/src/components/DrawingPicker.tsx` |
 | Workstation settings store (`data/settings.json`), main-PC-only settings API | `backend/app/services/settings_service.py`, `backend/app/routers/settings.py` |
 | Drawing folder listing, safe file serving, copy-to-folder after save | `backend/app/services/drawing_service.py`, `backend/app/routers/drawings.py`, `backend/app/routers/project.py` |
+| Camera calibration: A3 board, lens solution, plate reference (flatten + crop) | `backend/app/services/calibration_board.py`, `backend/app/services/calibration_service.py`, `backend/app/routers/calibration.py` |
+| Calibration page and its messages | `frontend/src/components/CalibrationDialog.tsx`, `frontend/src/calibrationText.ts` |
 | Selectable SAM models and their availability | `backend/app/services/sam_models.py` |
 | Frontend saved-data types | `frontend/src/types/models.ts` |
 | Backend schemas and legacy normalization | `backend/app/schemas/models.py`, `backend/app/routers/project.py` |
@@ -35,13 +37,13 @@ Build a reliable, approachable Windows 11 factory workstation for overlaying a c
 | FastAPI routes, LAN gate, static frontend | `backend/app/main.py`, `backend/app/routers/` |
 | Single-operator lease | `backend/app/services/operator_session_service.py` |
 | One-time onboarding, software prep and daily launcher | `setup_workstation.bat`, `prepare_lan.bat`, `launch_operator.bat`, `create_desktop_shortcut.bat`, `stop_operator.bat` |
-| Operator-facing instructions and printable screenshots | [Japanese HTML manual](docs/user_guide/AI自動投影_かんたん操作ガイド.html) and its matching seven-page PDF |
+| Operator-facing instructions and printable screenshots | [Japanese HTML manual](docs/user_guide/AI自動投影_かんたん操作ガイド.html) and its matching eight-page PDF |
 
 More detailed flow diagrams, endpoints, coordinate spaces and file layouts are in `docs/ARCHITECTURE.md`. See `docs/REVIEW_NOTES.md` for observed risks, not assumptions.
 
 ## 3. Non-negotiable behavior contracts
 
-1. **Camera image:** The service rotates native frames **90° clockwise by default**. Both preview and full capture use the same orientation. Native 3072×2048 becomes 2048×3072 at full capture resolution. Never rotate the frontend image again. Uploaded test images currently pass through the same orientation setting.
+1. **Camera image:** The service rotates native frames **90° clockwise by default**. Both preview and full capture use the same orientation. Native 3072×2048 becomes 2048×3072 at full capture resolution. Never rotate the frontend image again. Uploaded test images currently pass through the same orientation setting. Calibration is stored in unrotated camera pixels; when the plate reference is on, `CameraService` applies flattening, cropping and orientation in one step for preview and capture alike. Saved and re-registered captures are never flattened a second time.
 2. **No camera zoom:** All camera states are fit/contained, without wheel/pinch/keyboard zoom. PDF zoom is a *separate* existing feature and must not be removed accidentally.
 3. **SAM prompts:** Left click = positive (1); right click = negative (0) on a frozen capture. Store coordinates in oriented capture-image pixels, not CSS pixels. Account for `object-fit: contain` offsets. Changing panel widths must not shift prompt or mask alignment.
 4. **State:** `App.tsx` orchestrates SAM prompts, candidates, selected sample, frozen capture and project state. Keep a single source of truth. Invalidate stale asynchronous predictions on image/source changes; do not remove accepted samples when returning to live mode.
@@ -56,9 +58,11 @@ More detailed flow diagrams, endpoints, coordinate spaces and file layouts are i
 
 ## 4. Current feature boundaries
 
-**Implemented in source:** resizable workspace with compact inspector drawer; localStorage widths; ja/en switch; light/dark theme switch (UI chrome only); live/test image switch; no camera zoom; 90° camera rotation; prompt+SAM acceptance; reversible sample edits and numeric placement; line styles; Konva PDF overlay with view-only recenter; local project picker, archive import and saved-artifact downloads; local `result.pdf` and `.hkai`; FastAPI static LAN server; operator lease; settings dialog (main PC only) for a drawing folder, drawing selection mode, a copy-to folder for saved results, and the SAM model/device; drawing picker that searches the drawing folder by part number / file name; SAM 1 ViT-B/L/H and SAM 2.1 Tiny/Small/Base+/Large selectable when their package and checkpoint are present.
+**Implemented in source:** resizable workspace with compact inspector drawer; localStorage widths; ja/en switch; light/dark theme switch (UI chrome only); live/test image switch; no camera zoom; 90° camera rotation; prompt+SAM acceptance; reversible sample edits and numeric placement; line styles; Konva PDF overlay with view-only recenter; local project picker, archive import and saved-artifact downloads; local `result.pdf` and `.hkai`; FastAPI static LAN server; operator lease; settings dialog (main PC only) for a drawing folder, drawing selection mode, a copy-to folder for saved results, and the SAM model/device; camera calibration (lens, then plate flattening and cropping) with the A3 ChArUco board of HKAI_AIKENSA; drawing picker that searches the drawing folder by part number / file name; SAM 1 ViT-B/L/H and SAM 2.1 Tiny/Small/Base+/Large selectable when their package and checkpoint are present.
 
 **Folder settings are not Google Drive integration.** The drawing and copy-to folders are ordinary folders on the main PC. Pointing them at a Google Drive for desktop folder works, but the application never calls Google, holds no Google credentials and cannot tell whether a sync finished. The UI must say "copied", never "uploaded". `data/projects/` stays authoritative and a failed copy is a warning, not a failed save.
+
+**Calibration limits:** The board must stay identical to `LEGACY_INTRINSIC_BOARD` in HKAI_AIKENSA (24×16, `DICT_4X4_250`, marker 20/25, `legacy_pattern` false); printed boards depend on it. Calibration removes lens distortion and perspective for the plane the board lay on. It gives no mm scale and no accuracy claim, and `overlayScale` stays a display scale. A new plate reference changes the position and size of later captures, so contours from before and after it must not be mixed in one inspection. It has been tested with a simulated camera only, not with the DFK 33UX178 or a printed board.
 
 **SAM model limits:** SAM 2.1 Tiny was run for real on the development PC only (native Windows, Python 3.10, Torch 2.9 CPU, `sam2` at commit `2b90b9f`) with synthetic shapes, through the service and through the UI. The other SAM 2.1 sizes, the CUDA path, real camera shadows and the factory PC are not verified. `test_real_sam2_tiny_segments_a_synthetic_shadow_on_cpu` runs the real model when the package and checkpoint are present and is skipped otherwise; a skip is not a pass. `sam2` is optional and deliberately not in `requirements.txt`. SAM 3 is listed as unsupported (Python 3.12+, CUDA GPU, gated checkpoints) and has no adapter.
 
@@ -97,6 +101,7 @@ Python 3.11 recommended, Node.js 20+. `models/sam_vit_b_01ec64.pth` must be prov
 - **Project:** `backend/tests/test_project_*`; verify JSON/`source.pdf`/captures/masks/contours/DXF/result PDF/archive roundtrip, corrupt archives, checksums, old schema compatibility and safe imports.
 - **SAM:** `backend/tests/test_sam_*`; use mocks for heavyweight hardware/model dependencies; don't claim real GPU inference unless executed.
 - **Settings/drawings:** `backend/tests/test_settings.py`, `SettingsDialog.test.tsx`, `DrawingPicker.test.tsx`; main-PC-only writes, reduced LAN view, path-traversal rejection, copy-to-folder success/failure, model availability and embedding invalidation on model change. `conftest.py` isolates every test from the real `data/settings.json`; keep that fixture.
+- **Calibration:** `backend/tests/test_calibration.py` with the simulated camera in `synthetic_camera.py`, `CalibrationDialog.test.tsx`; board identity, lens recovery, flattening against known positions in all four orientations, crop limits, refusals, stale or foreign calibration never applied, main-PC-only writes. `conftest.py` isolates tests from the real `data/calibration/`; keep that fixture.
 - **LAN/security:** `backend/tests/test_camera_session_deployment.py`; operator exclusivity, CIDR filtering, restart state and not confusing locking with authentication.
 
 **Windows onboarding check:** 73 backend and 54 frontend tests passed in a freshly prepared environment. The production build and shortcut were verified. This is not physical camera or GPU qualification.

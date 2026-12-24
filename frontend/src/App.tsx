@@ -111,6 +111,7 @@ export function App() {
   const [captureId, setCaptureId] = useState<string | null>(null);
   const [frozenImageHex, setFrozenImageHex] = useState("");
   const [frozenSize, setFrozenSize] = useState<{ width: number; height: number } | null>(null);
+  const [frozenFlattened, setFrozenFlattened] = useState<boolean | null>(null);
   const [segReady, setSegReady] = useState(false);
   const [prompts, setPrompts] = useState<PromptPoint[]>([]);
   const [candidateMasks, setCandidateMasks] = useState<string[]>([]);
@@ -388,6 +389,7 @@ export function App() {
     setCaptureId(null);
     setFrozenImageHex("");
     setFrozenSize(null);
+    setFrozenFlattened(null);
     setSegReady(false);
     setPrompts([]);
     requestCounterRef.current = 0;
@@ -536,6 +538,11 @@ export function App() {
     setStatusText("Settings saved");
   }
 
+  function onCalibrationClosed() {
+    // The live preview may now be flattened and cropped, or not any more.
+    void getCameraStatus().then(setCameraStatus).catch(() => undefined);
+  }
+
   async function onCapture() {
     if (!confirmDiscardActiveSegmentation("capture")) return;
     const epoch = ++captureEpochRef.current;
@@ -546,6 +553,7 @@ export function App() {
       if (epoch !== captureEpochRef.current) return;
       setCaptureId(cap.capture_id);
       setFrozenSize({ width: cap.width, height: cap.height });
+      setFrozenFlattened(cap.flattened ?? null);
       setFrozenImageHex(cap.capture_png_hex);
       setPrompts([]);
       setReplaceSampleId(null);
@@ -724,6 +732,7 @@ export function App() {
       setCaptureId(reg.capture_id);
       setFrozenImageHex(captureHex);
       setFrozenSize({ width: reg.width, height: reg.height });
+      setFrozenFlattened(null);
       setPrompts([]);
       requestCounterRef.current = 0;
       latestAcceptedRequestIdRef.current = 0;
@@ -946,6 +955,7 @@ export function App() {
             promptPoints={prompts}
             maskHex={maskPreviewHex}
             cameraStatus={cameraStatus}
+            frozenFlattened={frozenFlattened}
             segmentationReady={segReady}
             onAddPoint={onAddPrompt}
             onOpenImage={onOpenImage}
@@ -1003,7 +1013,7 @@ export function App() {
       </footer>
       {projectPickerOpen ? <ProjectPicker language={language} onClose={() => setProjectPickerOpen(false)} onLoad={onLoadProject} /> : null}
       {drawingPickerOpen ? <DrawingPicker language={language} onClose={() => setDrawingPickerOpen(false)} onOpen={onOpenDrawing} /> : null}
-      {settingsOpen ? <SettingsDialog language={language} hasActiveSegmentation={hasActiveSegmentation} onClose={() => setSettingsOpen(false)} onSaved={onSettingsSaved} /> : null}
+      {settingsOpen ? <SettingsDialog language={language} hasActiveSegmentation={hasActiveSegmentation} hasSamples={samples.length > 0} onClose={() => setSettingsOpen(false)} onSaved={onSettingsSaved} onCalibrationClosed={onCalibrationClosed} /> : null}
     </div>
   );
 }
