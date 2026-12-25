@@ -36,24 +36,24 @@ function TransformInput({ label, value, onChange }: { label: string; value: numb
     setDraft((current) => current !== "" && Number(current) === value ? current : String(value));
   }, [value]);
 
-  return <label>{label}<input type="number" step="any" value={draft} onChange={(event) => {
+  return <label>{label} <input type="number" step="any" value={draft} onChange={(event) => {
     setDraft(event.target.value);
     const next = event.target.valueAsNumber;
     if (Number.isFinite(next)) onChange(next);
   }} onBlur={() => setDraft(String(value))} /></label>;
 }
 
-// "5 : 1". While it is being typed it may be empty or 0, which is not used.
-function DrawingScaleInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+// While it is being typed it may be empty or 0, which is not used.
+function DrawingScaleInput({ label, unit, value, onChange }: { label: string; unit: string; value: number; onChange: (value: number) => void }) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => {
     setDraft((current) => Number(current) === value ? current : String(value));
   }, [value]);
-  return <label>{label}<input type="number" step="any" min="0" value={draft} onChange={(event) => {
+  return <label>{label} <input type="number" step="any" min="0" value={draft} onChange={(event) => {
     setDraft(event.target.value);
     const next = event.target.valueAsNumber;
     if (next > 0 && next <= 1000) onChange(next);
-  }} onBlur={() => setDraft(String(value))} /> : 1</label>;
+  }} onBlur={() => setDraft(String(value))} /> {unit}</label>;
 }
 
 function HexColorInput({ value, label, onChange }: { value: string; label: string; onChange: (value: string) => void }) {
@@ -140,7 +140,7 @@ export function InspectionInspector({
           <summary>{translate(language, "overlaySettings")}</summary>
           <label className="settings-choice"><input type="checkbox" checked={trueSize} onChange={(event) => onSetTrueSize(event.target.checked)} /><span>{translate(language, "trueSize")}</span></label>
           {trueSize ? <>
-            <div className="control-row"><DrawingScaleInput label={translate(language, "drawingScale")} value={sizing.drawingScale} onChange={onSetDrawingScale} /></div>
+            <div className="control-row"><DrawingScaleInput label={translate(language, "drawingScale")} unit={translate(language, "timesLarger")} value={sizing.drawingScale} onChange={onSetDrawingScale} /></div>
             {paper ? <div className="hint">{translate(language, "drawingPaper").replace("{paper}", `${Math.round(paper.width)} × ${Math.round(paper.height)}`)}{selectedSample && selectedSample.mmPerPx > 0 ? ` ${translate(language, "pixelIs").replace("{mm}", String(selectedSample.mmPerPx))}` : ""}</div> : null}
             <div className="hint">{translate(language, "trueSizeHelp")}</div>
           </> : null}

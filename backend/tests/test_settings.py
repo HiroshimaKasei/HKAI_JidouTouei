@@ -455,3 +455,16 @@ def test_tells_why_the_graphics_card_is_not_used(monkeypatch, tmp_path, availabl
     monkeypatch.setattr(router.torch.version, "cuda", build)
     monkeypatch.setattr(router, "NVIDIA_DRIVER", tmp_path if driver else tmp_path / "missing")
     assert TestClient(app).get("/api/settings").json()["sam"]["cuda_problem"] == problem
+
+
+def test_projection_drawings_are_ten_times_larger_until_changed(isolated_settings, tmp_path) -> None:
+    assert TestClient(app).get("/api/settings").json()["settings"]["drawing_scale"] == 10
+    file = tmp_path / "old.json"
+    for written, used in (({"sam_device": "cpu"}, 10), ({"drawing_scale": 5}, 5), ({"drawing_scale": 0}, 10), ({"drawing_scale": "x"}, 10)):
+        file.write_text(json.dumps(written), encoding="utf-8")
+        assert SettingsService(file).get().drawing_scale == used
+    assert isolated_settings.validate({"drawing_scale": 0.5}).drawing_scale == 0.5
+    for wrong in (0, -1, 5000):
+        with pytest.raises(SettingsValidationError) as refused:
+            isolated_settings.validate({"drawing_scale": wrong})
+        assert refused.value.errors == [{"field": "drawing_scale", "code": "out_of_range"}]

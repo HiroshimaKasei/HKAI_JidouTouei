@@ -65,7 +65,7 @@ describe("InspectionInspector", () => {
     rerender(<InspectionInspector {...on} />);
     expect(factor()).not.toBeInTheDocument();
     expect(screen.getByText("Paper 420 × 297 mm. 1 pixel = 0.05 mm.")).toBeInTheDocument();
-    const scale = screen.getByRole("spinbutton", { name: /Scale of the drawing/ });
+    const scale = screen.getByRole("spinbutton", { name: /Projection drawing scale/ });
     for (const value of ["", "0", "-2", "0.5"]) fireEvent.change(scale, { target: { value } });
     expect(props.onSetDrawingScale.mock.calls).toEqual([[0.5]]);
     fireEvent.change(scale, { target: { value: "" } });

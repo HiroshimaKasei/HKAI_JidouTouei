@@ -5,7 +5,7 @@ How it works: first, the camera attached on top captures an image of the part. T
 "AI自動投影" is the name of the program that runs this machine.
 
 # The screen
-The tabs at the top are "Inspection", "Daily check" and "Settings". An open inspection stays as it is while another tab is open.
+The tabs at the top are "Daily check", "Inspection" and "Settings". An open inspection stays as it is while another tab is open.
 "Inspection" has the camera on the left, the drawing in the middle, the inspector on the right. On a narrow screen, "Open Inspector" at the top shows the right panel. At the top right: light / dark and language. The bottom line shows the present state, the state of SAM and the GPU memory.
 
 # A new inspection
@@ -32,11 +32,11 @@ A strong reflection can cut a piece out of the outline. Change the light or turn
 
 # Laying it over the drawing
 Choose the sample in the list. On the drawing, drag with the left button to move the outline, with the right button to turn it. "Transform" on the right takes numbers for position and angle. "Line Properties" holds color, line type and thickness.
-If the part was photographed from the other side and its outline is the mirror image of the drawing, press "Mirror (left-right)" in "Transform". Pressing it again undoes it.
+If the part was photographed from the other side and its outline is the mirror image of the drawing, press "Mirror (left-right)" above the drawing (the same button is in "Transform"). Pressing it again undoes it.
 The first outline appears in the middle of the drawing. After that, a new sample takes over the placement of the sample before it.
 A hidden outline is not in the result PDF.
 To move only the view: wheel to zoom, drag with the middle button to pan. "Recenter Contour" moves only the view, never the outline.
-Size: in the inspector under "Overlay Settings" choose "Draw at true size" and enter the scale from the title block (5 for 5:1, 0.5 for 1:2). Only outlines captured after the size calibration have their true size. For others there is "Overlay Scale", which is only how large it looks.
+Size: in the inspector under "Overlay Settings" "Draw at true size" gives the outline the size it has on the projection drawing. "Projection drawing scale" is how many times larger than the part the drawing is. The usual one is set in "Settings", "Drawings and saving" (10 times at first); for a drawing with another scale, change it for that inspection under "Overlay Settings". Only outlines captured after the size calibration have their true size. For others there is "Overlay Scale", which is only how large it looks.
 
 # Saving and files
 Press "Save" at the top. The inspection is always saved on this PC.
@@ -62,7 +62,7 @@ The start takes long: on the day of an update it takes a few minutes. It starts 
 # Settings (person in charge)
 "Settings" is a tab at the top, divided into "Drawings and saving", "Camera", "Outlining (SAM)", "Daily check", "Ai-chan" and "This program". Changes are used only after "Save settings".
 Settings of the daily check: size of the piece (side used 10 mm, other side 9 mm), tolerance, where the piece lies (frame). How many mm one pixel is, is set in "Open camera and calibration", step 5, size calibration.
-Drawing folder, where results go, copy-to folder, Google Drive, automatic outline, SAM model, automatic update, assistant.
+Drawing folder, projection drawing scale, where results go, copy-to folder, Google Drive, automatic outline, SAM model, automatic update, assistant.
 "Open camera and calibration": which camera, rotation, brightness and color, crop (square), lens calibration, plate reference, size calibration.
 Size calibration (step 5): lay the 9 x 10 mm reference piece flat where the parts lie, put the blue frame around it, press "Measure the piece", and when the lines lie on its sides "Register this size". The 10 mm side gives the size of a pixel, for outlines at true size and for the daily check. Do the lens calibration and the plate first, and do this again after them. Only surfaces at the height of the piece are right.
 Calibration uses the A3 ArUco board. First capture it 8 times or more, tilted differently, for the lens. Then put it on the plate and register the plate. Only the plane at the height of the board is corrected. It is no guarantee of accuracy in mm.

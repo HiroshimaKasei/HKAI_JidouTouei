@@ -53,7 +53,7 @@ function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
     settings: {
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: "both", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
+      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, drawing_scale: 10, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
     folders: {
       drawings: { configured: true, ok: true, code: "" }, export: { configured: false, ok: false, code: "" },
@@ -146,7 +146,7 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "G:\\Shared drives\\Results", export_result_pdf: true, export_archive: false,
       drawing_selection: "folder", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
+      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, drawing_scale: 10, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
     expect(screen.getByText("Settings saved")).toBeInTheDocument();
@@ -419,6 +419,23 @@ describe("SettingsPage", () => {
     await openTab("Drawings and saving");
     expect(screen.getByRole("textbox", { name: "Drawing folder" })).toHaveValue("G:\\Shared drives\\Drawings");
     expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  });
+
+  it("sets how many times larger the projection drawings are, and says when it cannot be used yet", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(getCalibration).mockResolvedValue({ lens: null, plate: null, flattening: { state: "none", code: "" }, scale_use: { state: "none", code: "scale_missing", mm_per_px: 0 } } as unknown as CalibrationStatus);
+    vi.mocked(saveSettings).mockRejectedValueOnce(new SettingsValidationError([{ field: "drawing_scale", code: "out_of_range" }])).mockResolvedValue(info());
+    renderPage();
+    const scale = await screen.findByRole("spinbutton", { name: "Projection drawing scale" });
+    expect(scale).toHaveValue(10);
+    expect(await screen.findByText(/the size calibration \(step 5\) is needed/)).toBeInTheDocument();
+    fireEvent.change(scale, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByText("This value cannot be used")).toBeInTheDocument();
+    fireEvent.change(scale, { target: { value: "" } });
+    fireEvent.change(scale, { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ drawing_scale: 20 })));
   });
 
   it("sets the reference piece of the daily check and leads to the calibration for the size of a pixel", async () => {

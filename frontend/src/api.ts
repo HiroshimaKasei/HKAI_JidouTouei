@@ -432,6 +432,8 @@ export type SettingsValues = {
   assistant_style: AssistantStyle;
   mcp_enabled: boolean;
   mcp_operate: boolean;
+  // How many times larger than the part the projection drawings are.
+  drawing_scale: number;
   daily_size_mm: number;
   daily_other_mm: number;
   daily_tolerance_mm: number;

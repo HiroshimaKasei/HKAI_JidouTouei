@@ -4,6 +4,7 @@ import { getCrop, type SettingsValues } from "../api";
 import type { CropBox } from "../cropMath";
 import { translate, type Language, type TranslationKey } from "../i18n";
 import { PictureFrame } from "./PictureFrame";
+import { SettingsNumber } from "./SettingsNumber";
 
 type NumberField = "daily_size_mm" | "daily_other_mm" | "daily_tolerance_mm";
 type Props = {
@@ -20,7 +21,6 @@ const MIDDLE = [0.25, 0.25, 0.5, 0.5];
 
 export function DailyCheckSection({ language, form, errors, mmPerPx, onCalibration, onChange }: Props) {
   const [picture, setPicture] = useState<[number, number] | null>(null);
-  const [draft, setDraft] = useState<{ field: NumberField; text: string } | null>(null);
   const t = (key: TranslationKey) => translate(language, key);
   const area = form.daily_area.length === 4 ? form.daily_area : MIDDLE;
 
@@ -35,23 +35,9 @@ export function DailyCheckSection({ language, form, errors, mmPerPx, onCalibrati
     onChange({ daily_area: [box.x / w, box.y / h, box.width / w, box.height / h].map((value) => Number(value.toFixed(6))) });
   }
 
-  function number(field: NumberField, label: TranslationKey, unit: string, step: number) {
-    const id = `settings-${field}`;
-    return (
-      <div className="settings-field">
-        <label className="settings-label" htmlFor={id}>{t(label)}</label>
-        <div className="settings-inline">
-          <input id={id} type="number" min={0} step={step} value={draft?.field === field ? draft.text : form[field]} aria-invalid={Boolean(errors[field])}
-            onChange={(event) => {
-              setDraft({ field, text: event.target.value });
-              if (event.target.value.trim() && Number.isFinite(Number(event.target.value))) onChange({ [field]: Number(event.target.value) });
-            }} onBlur={() => setDraft(null)} />
-          <span>{unit}</span>
-        </div>
-        {errors[field] ? <p className="error-text" role="alert">{errors[field]}</p> : null}
-      </div>
-    );
-  }
+  const number = (field: NumberField, label: TranslationKey) => (
+    <SettingsNumber id={`settings-${field}`} label={t(label)} unit="mm" step={0.01} value={form[field]} error={errors[field]} onChange={(value) => onChange({ [field]: value })} />
+  );
 
   const box = picture ? { x: Math.round(area[0] * picture[0]), y: Math.round(area[1] * picture[1]), width: Math.round(area[2] * picture[0]), height: Math.round(area[3] * picture[1]) } : null;
   return (
@@ -60,9 +46,9 @@ export function DailyCheckSection({ language, form, errors, mmPerPx, onCalibrati
       <p className="hint">{t("dailySettingsWhat")}</p>
       <h4><span className="cal-number">1</span>{t("dailySizeStep")}</h4>
       <div className="settings-inline daily-numbers">
-        {number("daily_size_mm", "dailySize", "mm", 0.01)}
-        {number("daily_other_mm", "dailyOther", "mm", 0.01)}
-        {number("daily_tolerance_mm", "dailyTolerance", "mm", 0.01)}
+        {number("daily_size_mm", "dailySize")}
+        {number("daily_other_mm", "dailyOther")}
+        {number("daily_tolerance_mm", "dailyTolerance")}
       </div>
 
       <h4><span className="cal-number">2</span>{t("dailyPlaceStep")}</h4>

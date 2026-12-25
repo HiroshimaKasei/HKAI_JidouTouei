@@ -67,12 +67,8 @@ function storedNumber(key: string, fallback: number) {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-// Most drawings of a plant have the same scale, so a new inspection starts with the last one.
-const DRAWING_SCALE_KEY = "hkai.drawingScale";
-const lastDrawingScale = () => Math.min(storedNumber(DRAWING_SCALE_KEY, 1), 1000);
-function rememberDrawingScale(scale: number) {
-  if (scale > 0) window.localStorage.setItem(DRAWING_SCALE_KEY, String(scale));
-}
+// Until the settings are read.
+const USUAL_DRAWING_SCALE = 10;
 
 function clampPanelWidths(camera: number, pdf: number) {
   const compact = window.innerWidth <= COMPACT_WIDTH;
@@ -143,7 +139,7 @@ export function App() {
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [selectedPage, setSelectedPage] = useState(1);
   const [overlayScale, setOverlayScale] = useState(1);
-  const [drawingScale, setDrawingScale] = useState(lastDrawingScale);
+  const [drawingScale, setDrawingScale] = useState(USUAL_DRAWING_SCALE);
   const [paperPages, setPaperPages] = useState<Sizing["pages"]>([]);
 
   const [captureId, setCaptureId] = useState<string | null>(null);
@@ -188,6 +184,7 @@ export function App() {
   const samplesRef = useRef(samples);
   const overlayScaleRef = useRef(overlayScale);
   const drawingScaleRef = useRef(drawingScale);
+  const usualDrawingScaleRef = useRef(USUAL_DRAWING_SCALE); // from the settings: a new inspection starts with it
   const selectedSampleIdRef = useRef(selectedSampleId);
   const pastRef = useRef<EditingSnapshot[]>([]);
   const futureRef = useRef<EditingSnapshot[]>([]);
@@ -258,8 +255,15 @@ export function App() {
   }
 
   function setDrawingScaleTo(scale: number) {
-    rememberDrawingScale(scale);
     editProject(samplesRef.current, overlayScaleRef.current, scale);
+  }
+
+  function takeSettings(info: SettingsInfo) {
+    setAppSettings(info);
+    const before = usualDrawingScaleRef.current;
+    usualDrawingScaleRef.current = info.settings.drawing_scale;
+    // An inspection with outlines, or with a scale of its own, stays as it is.
+    if (!samplesRef.current.length && drawingScaleRef.current === before) applyScales(overlayScaleRef.current, info.settings.drawing_scale);
   }
 
   function startSampleGesture() {
@@ -405,7 +409,7 @@ export function App() {
   useEffect(() => {
     // Settings are optional for the main workflow: without them the app keeps
     // the plain "Open PDF" upload.
-    void getSettings().then(setAppSettings).catch(() => undefined);
+    void getSettings().then(takeSettings).catch(() => undefined);
     (async () => {
       try {
         const [health, cam] = await Promise.all([getHealth(), getCameraStatus()]);
@@ -604,7 +608,7 @@ export function App() {
     samplesRef.current = [];
     setSamples([]);
     setSelectedSampleId(null);
-    applyScales(1, lastDrawingScale());
+    applyScales(1, usualDrawingScaleRef.current);
     setStatusText(`Loaded PDF: ${file.name} (new inspection)`);
     markDirty();
     setSaveError("");
@@ -615,7 +619,7 @@ export function App() {
   }
 
   function onSettingsSaved(info: SettingsInfo) {
-    setAppSettings(info);
+    takeSettings(info);
     void assistant.refresh();
     if (info.sam_changed) {
       // Embeddings from the previous model are gone on the server.
@@ -1147,7 +1151,7 @@ export function App() {
           <h1>AI自動投影</h1>
         </div>
         <nav className="page-tabs" aria-label={t("pages")}>
-          {([["inspection", "pageInspection"], ["daily", "daily"], ["settings", "settings"]] as const).map(([id, label]) => (
+          {([["daily", "daily"], ["inspection", "pageInspection"], ["settings", "settings"]] as const).map(([id, label]) => (
             <button key={id} aria-current={page === id ? "page" : undefined} onClick={() => openPage(id)}>
               {t(label)}
               {id === "daily" && dailyMark ? <span className={`page-mark ${dailyMark}`}>{t(DAILY_STATE_TEXT[dailyMark])}</span> : null}
@@ -1266,7 +1270,7 @@ export function App() {
           samples={samples} selectedSampleId={selectedSampleId} selectedPage={selectedPage} sizing={sizing} scaleReady={daily ? daily.ready : null} styleColors={STYLE_COLORS} defaultStyle={DEFAULT_SAMPLE_STYLE}
           onSelectSample={setSelectedSampleId}
           onUpdateSample={updateSample} onUpdateSampleStyle={updateSampleStyle} onApplyStyleToAll={applyStyleToAll} onDeleteSample={deleteSample}
-          onRedoSelectedSample={redoSelectedSample} onSetOverlayScale={(scale) => editProject(samplesRef.current, scale)} onSetTrueSize={(on) => setDrawingScaleTo(on ? lastDrawingScale() : 0)} onSetDrawingScale={setDrawingScaleTo}
+          onRedoSelectedSample={redoSelectedSample} onSetOverlayScale={(scale) => editProject(samplesRef.current, scale)} onSetTrueSize={(on) => setDrawingScaleTo(on ? usualDrawingScaleRef.current : 0)} onSetDrawingScale={setDrawingScaleTo}
           canUndo={historyVersion >= 0 && pastRef.current.length > 0} canRedo={historyVersion >= 0 && futureRef.current.length > 0}
           onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
         />

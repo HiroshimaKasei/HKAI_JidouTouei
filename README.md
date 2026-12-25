@@ -37,16 +37,16 @@ The current UI uses **Camera | PDF Overlay | Inspector** resizable panels. Langu
 - Local project save/load, `.hkai` archive import and downloads for saved archives and generated PDFs; source PDF, PNG captures/masks and DXF.
 - Undo/redo for sample editing and numeric placement in display pixels. Hidden samples remain editable but are omitted from PDF output; their contour DXF is retained.
 - A program window (Microsoft Edge WebView2) with a Desktop icon. It checks GitHub for a new version at every start and works without internet too. The server answers this PC only.
-- Three pages in the header: 投影検査 (inspection), 日常点検 (daily check) and 設定 (settings, with a tab for each subject). An open inspection stays as it is behind the others.
+- Three pages in the header: 日常点検 (daily check), 投影検査 (inspection) and 設定 (settings, with a tab for each subject). An open inspection stays as it is behind the others.
 - Daily check of the camera with a reference piece of 9 × 10 mm: SAM finds it inside a frame, a rectangle is fitted to its edges, and the 10 mm side has to be 10 mm within the tolerance. The 9 mm side only tells the sides apart and that it is the right piece. See [Daily check](#daily-check).
-- Left-right mirror for each sample (**左右反転**), for a drawing that shows the other side of the part. The result PDF is mirrored in the same way.
+- Left-right mirror for each sample (**左右反転**, above the drawing), for a drawing that shows the other side of the part. The result PDF is mirrored in the same way.
 - AI-chan, an assistant that runs on this PC's graphics card only, use of the graphics memory in the status bar, and an MCP server for other AI agents on this PC. All off by default. See [Assistant and MCP](#assistant-and-mcp).
 - Settings: drawing folder with search by part number, copy-to folder for saved results, SAM model and compute device, automatic update. Both folders can be Google Drive for desktop folders; that program does the syncing, not this app.
 - Google Drive after signing in with a Google account: pick drawing PDFs from a Drive folder, send the result PDF and the editable `.hkai` to another one after each save, and open a `.hkai` from Drive again to keep editing. See [Google Drive setup](#google-drive-setup). Tested against a simulated Google only so far.
 - Automatic outline: after a capture the app finds the one part in the middle and proposes its outline; the operator checks it and accepts it, or corrects it with clicks. It can be switched off in Settings. Measured on synthetic pictures only so far.
 - Camera page in Settings (tab カメラ・校正), as in HKAI_AIKENSA: choose the camera by serial number, turn the picture by 0/90/180/270°, and set exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction with the live picture beside them. Saved values are kept per camera and applied at every start. A part of the picture can be cropped, by default a square: drag it on the live picture or type its size. Works with and without calibration.
 - Camera calibration on the same page with the A3 ChArUco board of HKAI_AIKENSA (24×16, `DICT_4X4_250`): first the lens, then the same board on the plate as the reference that flattens and crops every capture. The printable board PDF is on that page. These two steps only straighten the picture.
-- Size calibration on the same page (step 5): the 10 mm side of a 9 × 10 mm reference piece tells how many mm one pixel is. Outlines captured after it are drawn at **true size** on the drawing: enter the scale of the drawing (5 for 5:1) instead of trying a factor. The daily check uses the same value. See [Size calibration](#size-calibration-and-true-size).
+- Size calibration on the same page (step 5): the 10 mm side of a 9 × 10 mm reference piece tells how many mm one pixel is. Outlines captured after it are drawn at **true size** on the drawing: **投影図の倍率** in 設定 → 図面・保存 (10 times at first) takes the place of trying a factor. The daily check uses the same value. See [Size calibration](#size-calibration-and-true-size).
 
 ### Not available yet
 
@@ -107,7 +107,7 @@ The GitHub repository can be read without signing in, so the PCs need no passwor
 2. Inspect live camera or **Open Image / 画像を開く**, then **Capture / 撮影**.
 3. On frozen image, left click to add positive prompts; right click for negative prompts; select a SAM candidate and **Accept Mask / マスクを確定**.
 4. In the center PDF, drag accepted samples to translate, right-drag to rotate. The first outline of an inspection appears in the middle of its page. The following ones inherit the **previous sample's position/rotation**; don't auto-center them.
-5. In the right inspector, choose sample visibility, line colors, solid/dashed/dash-dot type and width, and the size: **実寸で重ねる** with the scale of the drawing, or a typed factor for outlines without the size calibration.
+5. In the right inspector, choose sample visibility, line colors, solid/dashed/dash-dot type and width, and the size: **実寸で重ねる** with the scale of the projection drawing, or a typed factor for outlines without the size calibration.
 6. **Save / 保存** persists to `data/projects/<project_id>/` on this PC. Download links appear for successfully generated artifacts. A PDF export failure is reported separately from the editable project save. Changes made while saving remain unsaved.
 7. **Load / 読み込み** opens the local project picker. **Import project** accepts a `.hkai` archive; an existing project ID is not overwritten.
 
@@ -125,7 +125,7 @@ Once, after the lens and plate calibration, and again after the camera, the lens
 
 The value belongs to the camera, the picture size and the plate reference it was measured with. With any other picture it is not used, and the program says why. Every outline keeps the value of its own capture, so a later calibration does not change accepted outlines.
 
-In the inspector, **実寸で重ねる** draws an outline as large as it is on the drawing: mm per pixel × scale of the drawing, on the paper size of the PDF. Enter the scale of the title block (5 for 5:1, 0.5 for 1:2). A PDF whose paper is not that of the original drawing needs the reduction multiplied in. Older inspections keep their typed factor.
+In the inspector, **実寸で重ねる** draws an outline as large as it is on the drawing: mm per pixel × scale of the drawing, on the paper size of the PDF. A new inspection starts with **投影図の倍率** from 設定 → 図面・保存 (10 for a 10 times projection drawing, the default). For a drawing with another scale, change it in the inspector; it is saved with that inspection. A PDF whose paper is not that of the original drawing needs the reduction multiplied in. Older inspections keep their typed factor.
 
 This is no guarantee of dimensions. Only surfaces at the height of the piece have the right size. An error of the 10 mm side grows with the part: 0.1 % is 0.1 mm on 100 mm. The outline itself comes from SAM and ran 2 to 3 pixels inside the edge in a test (30.25 mm instead of 30.30 mm).
 

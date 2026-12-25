@@ -73,6 +73,7 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 - Only the 10 mm side is judged; the other side has to fit the shape within 5 %. A camera that moved sideways without changing its distance or angle gives OK.
 - The tolerance of ±0.1 mm is a starting value nobody has decided on. At about 400 px it is about 4 px.
 - An NG or a missing check is shown on the tab but blocks nothing. HKAI_AIKENSA can be told to block; this program cannot yet.
+- Screenshots from the factory PC (25 December 2026) show the DFK 33UX178 with a straightened, cropped picture, the size calibration in use, a daily check with OK, and the outline of a real profile on its drawing. No dimensions were compared there yet.
 - The mirror was compared on the screen and in the saved PDF, including rotation. The DXF stays as captured.
 
 ## AI-chan, GPU memory and MCP (added)

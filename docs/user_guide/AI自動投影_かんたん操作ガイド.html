@@ -125,9 +125,9 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
   <p class="lead">「サンプル一覧」で対象を選びます。中央の図面で、色のついた輪郭線をつかみます。</p>
   <div class="grid">
     <figure class="card"><h3>図面上で位置と角度を変える</h3><img class="shot tall" src="assets/drawing.png" alt="黒の図面とオレンジの輪郭。線が少しずれている配置例。"><div class="drags"><div class="mouse"><svg aria-hidden="true"><use href="#mouse-left"/></svg><b>左ドラッグ</b> 輪郭を移動</div><div class="mouse"><svg aria-hidden="true"><use href="#mouse-right"/></svg><b>右ドラッグ</b> 輪郭を回転</div></div></figure>
-    <figure class="card"><h3>右のパネルで見え方を整える</h3><img class="shot tall" src="assets/style.png" alt="サンプル一覧、配置、色・線種・線幅の編集欄"><figcaption>「配置」で位置と角度を数値入力できます。<br><b>図面と左右が逆のとき</b>は「左右反転」を押します。<br>「輪郭線の設定」で色・線種・太さを選べます。「非表示」の輪郭は結果PDFに出ません。</figcaption></figure>
+    <figure class="card"><h3>右のパネルで見え方を整える</h3><img class="shot tall" src="assets/style.png" alt="サンプル一覧、配置、色・線種・線幅の編集欄"><figcaption>「配置」で位置と角度を数値で決めます。<br><b>図面と左右が逆のとき</b>は、図面の上の「左右反転」を押します。<br>「輪郭線の設定」で色や太さを選べます。「非表示」はPDFに出ません。</figcaption></figure>
   </div>
-  <figure class="card setup size"><img src="assets/true-size.png" alt="オーバーレイ設定。「実寸で重ねる」にチェック、図面の尺度 3 : 1、用紙の大きさと1ピクセルの大きさ。"><div><h3>図面と同じ大きさにする：「オーバーレイ設定」</h3><p><b>「実寸で重ねる」</b>を選び、<b>「図面の尺度」</b>に表題欄の尺度を入れます（5:1 は 5、1:2 は 0.5）。</p><p class="tiny">大きさの校正（⑪の下）のあとに撮った輪郭で使えます。校正前の輪郭は「倍率」で合わせます。</p></div></figure>
+  <figure class="card setup size"><img src="assets/true-size.png" alt="オーバーレイ設定。「実寸で重ねる」にチェック、投影図の倍率 10 倍、用紙の大きさと1ピクセルの大きさ。"><div><h3>図面と同じ大きさにする：「オーバーレイ設定」</h3><p><b>「投影図の倍率」</b>は、最初から10倍です。ちがう倍率の図面のときだけ変えます。</p><p class="tiny">最初の倍率は「設定」→「図面・保存」にあります。大きさの校正（⑪の下）のあとに撮った輪郭で使えます。</p></div></figure>
   <div class="note"><b>表示だけ動かすとき：</b> ホイールで拡大・縮小。中ボタンドラッグで画面移動。「輪郭を中央表示」も輪郭は動きません。</div>
   <footer><span>最初の輪郭は図面の中央に出ます。次からは、直前のサンプルの配置を引き継ぎます。</span><span>4 / 12</span></footer>
 </section>
@@ -164,7 +164,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
   <h2>⑦ 図面フォルダー・保存先・モデルを設定する</h2>
   <p class="lead">画面上部の「設定」を開き、その中のタブを選びます。「設定を保存」を押すまで、変更は使われません。</p>
   <div class="grid">
-    <figure class="card"><h3><span class="num">1</span>「図面・保存」タブ：フォルダを決める</h3><img class="shot settings-shot" src="assets/settings-folders.png" alt="設定画面の図面と保存先の欄。図面の場所、図面フォルダ、図面の選び方、本体の保存先、Google ドライブの保存先、コピー先フォルダ、コピー・送信するファイル。"><figcaption>「参照」で選び、「使用できます」を確認して「設定を保存」を押します（画面は一部を省略）。<br>検査データは常にこのPCに保存されます。コピーは追加の控えです。</figcaption></figure>
+    <figure class="card"><h3><span class="num">1</span>「図面・保存」タブ：フォルダを決める</h3><img class="shot settings-shot" src="assets/settings-folders.png" alt="設定画面の図面と保存先の欄。図面の場所、図面フォルダ、図面の選び方、投影図の倍率、本体の保存先。"><figcaption>「参照」で選び、「使用できます」を確認します。<b>「投影図の倍率」</b>は、10倍の投影図なら 10。「設定を保存」を押します（画面は一部です）。<br>検査データは常にこのPCに保存されます。コピーは追加の控えです。</figcaption></figure>
     <figure class="card"><h3><span class="num">2</span>「輪郭（SAM）」タブ：自動化とモデル</h3><img class="shot settings-shot" src="assets/settings-sam.png" alt="設定画面の輪郭の切り出し欄。自動で輪郭を取るチェック、モデルの一覧。ダウンロード中のモデルには進み具合と「中止」、ほかのモデルには「ダウンロード」のボタン。"><figcaption>上のチェックで、輪郭を自動で取るかどうかを決めます。<br><b>モデルがないときは「ダウンロード」</b>。「使用可」になれば使えます。<br>モデルを変えたら、実際の部品で輪郭を確認します。</figcaption></figure>
   </div>
   <div class="note"><b>Google ドライブとの関係：</b> ドライブに直接つなぐ方法は「⑩ Google ドライブ」です。<br>パソコン版 Google ドライブの同期フォルダーを「図面フォルダ」「コピー先フォルダ」にすることもできますが、その場合、同期が終わったかどうかはアプリでは分かりません。</div>

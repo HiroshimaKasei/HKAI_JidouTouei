@@ -28,6 +28,7 @@ import { AssistantSection } from "./AssistantSection";
 import { CalibrationDialog } from "./CalibrationDialog";
 import { DailyCheckSection } from "./DailyCheckSection";
 import { DriveFolderField } from "./DriveFolderField";
+import { SettingsNumber } from "./SettingsNumber";
 import { SamModelList } from "./SamModelList";
 import { GoogleConnection } from "./GoogleConnection";
 
@@ -388,6 +389,11 @@ export function SettingsPage({ language, tab, onTab, hasActiveSegmentation, hasS
                 ))}
                 {!(form.drawing_source === "google" ? form.google_drawings_folder : form.drawings_dir.trim()) && form.drawing_selection !== "upload" ? <p className="hint">{t("selectionNeedsFolder")}</p> : null}
               </fieldset>
+              <SettingsNumber id="settings-drawing_scale" label={t("drawingScale")} unit={t("timesLarger")} step="any" value={form.drawing_scale} error={fieldErrors.drawing_scale}
+                help={t("drawingScaleHelp")} onChange={(value) => update({ drawing_scale: value })} />
+              {calibration && calibration.scale_use.state !== "on" ? (
+                <p className="settings-notice warn">{t("drawingScaleNeedsCal")} <button type="button" onClick={() => onTab("camera")}>{t("tabCamera")}</button></p>
+              ) : null}
             </section>
 
             <section className="settings-section" aria-labelledby="settings-save">

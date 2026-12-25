@@ -103,6 +103,7 @@ def get_settings(_assistant: Assistant, _inputs: Inputs) -> dict[str, Any]:
         "drawings_from": "Google Drive" if drive else "a folder of this PC",
         "drawing_folder_is_set": bool(s.google_drawings_folder if drive else s.drawings_dir),
         "drawings_can_be_opened_by": {"both": "part number or PDF file", "folder": "part number", "upload": "PDF file"}[s.drawing_selection],
+        "projection_drawings_are_times_larger_than_the_part": s.drawing_scale,
         "results_always_on_this_pc": True,
         "results_also_to_google_drive": bool(s.google_export_folder),
         "results_also_copied_to_a_folder": bool(s.export_dir),

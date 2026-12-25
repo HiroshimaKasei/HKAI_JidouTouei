@@ -42,6 +42,7 @@ class SettingsUpdate(BaseModel):
     assistant_style: str | None = None
     mcp_enabled: bool | None = None
     mcp_operate: bool | None = None
+    drawing_scale: float | None = None
     daily_size_mm: float | None = None
     daily_other_mm: float | None = None
     daily_tolerance_mm: float | None = None

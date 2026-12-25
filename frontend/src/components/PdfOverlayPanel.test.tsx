@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PdfOverlayPanel } from "./PdfOverlayPanel";
-import { transformedContourBounds } from "../overlayGeometry";
+import { toggleMirror, transformedContourBounds } from "../overlayGeometry";
 import mirrorCases from "../test/mirrorCases.json";
 import type { SampleData, Sizing } from "../types/models";
 
@@ -80,6 +80,20 @@ function sample(patch: Partial<SampleData> = {}): SampleData {
 }
 
 describe("PdfOverlayPanel recentering", () => {
+  it("mirrors the selected outline from the toolbar", async () => {
+    const onUpdateSample = vi.fn();
+    const first = sample({ pageNumber: 1 });
+    const props = { pdfSource: "a.pdf", selectedPage: 1, setSelectedPage: vi.fn(), samples: [first], setSelectedSampleId: vi.fn(), sizing: sizing(1), onPages: vi.fn(), onUpdateSample, language: "en" as const };
+    const { rerender } = render(<PdfOverlayPanel {...props} selectedSampleId={null} />);
+    expect(screen.getByRole("button", { name: "Mirror (left-right)" })).toBeDisabled();
+    rerender(<PdfOverlayPanel {...props} selectedSampleId="001" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Mirror (left-right)" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Mirror (left-right)" }));
+    expect(onUpdateSample).toHaveBeenCalledWith("001", toggleMirror(first, 1));
+    rerender(<PdfOverlayPanel {...props} samples={[{ ...first, transform: { ...first.transform, mirrored: true } }]} selectedSampleId="001" />);
+    expect(screen.getByRole("button", { name: "Mirror (left-right)" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("draws calibrated outlines at true size and leaves them out until the paper is known", async () => {
     const scaled = sample({ pageNumber: 1, mmPerPx: 0.05 });
     const plain = sample({ sampleId: "002", pageNumber: 1 });

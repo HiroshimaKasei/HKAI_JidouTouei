@@ -4,7 +4,7 @@ import { Document, Page, pdfjs } from "react-pdf";
 import { Group, Layer, Line, Stage } from "react-konva";
 
 import { translate, type Language } from "../i18n";
-import { calcCentroid, drawnContours, drawnScale, transformedContourBounds } from "../overlayGeometry";
+import { calcCentroid, drawnContours, drawnScale, toggleMirror, transformedContourBounds } from "../overlayGeometry";
 import type { SampleData, Sizing } from "../types/models";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
@@ -376,6 +376,8 @@ export function PdfOverlayPanel({
         <button type="button" onClick={() => { fitNewDocument.current = false; fitView("width"); }} disabled={!pdfSource || renderedPage !== pageRequest}>{translate(language, "fitWidth")}</button>
         <button type="button" onClick={() => { fitNewDocument.current = false; setPdfZoom(1); setViewportPan({ x: 0, y: 0 }); }} disabled={!pdfSource}>{translate(language, "resetView")}</button>
         <button type="button" onClick={recenterSelectedContour} disabled={!selectedBounds} title={translate(language, "recenterContour")}>{translate(language, "recenterContour")}</button>
+        <button type="button" aria-pressed={selectedSample?.transform.mirrored ?? false} disabled={!selectedBounds || !selectedSample}
+          onClick={() => { if (selectedSample) onUpdateSample(selectedSample.sampleId, toggleMirror(selectedSample, drawnScale(selectedSample, sizing))); }}>{translate(language, "mirror")}</button>
       </div>}
       <div
         ref={viewportRef}

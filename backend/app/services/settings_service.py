@@ -53,6 +53,8 @@ class AppSettings:
     # The same commands for agents on this PC, at /mcp.
     mcp_enabled: bool = False
     mcp_operate: bool = False
+    # How many times larger than the part the projection drawings are. Every new inspection starts with it.
+    drawing_scale: float = 10.0
     # 日常点検: the reference piece in front of the camera, a rectangle of 9 x 10 mm. Its 10 mm side is measured; the other
     # one tells the sides apart.
     daily_size_mm: float = 10.0
@@ -74,7 +76,7 @@ class SettingsValidationError(ValueError):
 
 
 # Smallest and largest value; the size of the measured side bounds the tolerance too.
-DAILY_LIMITS = {"daily_size_mm": (0.5, 500.0), "daily_other_mm": (0.5, 500.0), "daily_tolerance_mm": (0.01, 10.0)}
+NUMBER_LIMITS = {"drawing_scale": (0.01, 1000.0), "daily_size_mm": (0.5, 500.0), "daily_other_mm": (0.5, 500.0), "daily_tolerance_mm": (0.01, 10.0)}
 
 
 def clean_area(value: Any) -> list[float]:
@@ -172,7 +174,7 @@ class SettingsService:
             values["drawing_source"] = defaults.drawing_source
         if values["assistant_style"] not in ASSISTANT_STYLES:
             values["assistant_style"] = defaults.assistant_style
-        for name, (low, high) in DAILY_LIMITS.items():
+        for name, (low, high) in NUMBER_LIMITS.items():
             values[name] = float(values[name]) if low <= values[name] <= high else getattr(defaults, name)
         values["daily_area"] = clean_area(values["daily_area"])
         return AppSettings(**values)
@@ -211,7 +213,7 @@ class SettingsService:
             errors.append({"field": "drawing_selection", "code": "invalid_choice"})
         if values["drawing_source"] not in DRAWING_SOURCES:
             errors.append({"field": "drawing_source", "code": "invalid_choice"})
-        for name, (low, high) in DAILY_LIMITS.items():
+        for name, (low, high) in NUMBER_LIMITS.items():
             if not low <= values[name] <= high or (name == "daily_tolerance_mm" and values[name] >= values["daily_size_mm"]):
                 errors.append({"field": name, "code": "out_of_range"})
             values[name] = float(values[name])

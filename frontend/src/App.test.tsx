@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
@@ -142,7 +142,7 @@ function settingsInfo(overrides: { drawingsConfigured?: boolean; selection?: "bo
     settings: {
       drawings_dir: configured ? "D:\\drawings" : "", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: overrides.selection ?? "both", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: overrides.autoOutline ?? false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: overrides.drive ? "google" : "local",
+      auto_outline: overrides.autoOutline ?? false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, drawing_scale: 10, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: overrides.drive ? "google" : "local",
       google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
     folders: {
@@ -956,23 +956,21 @@ describe("pages", () => {
   });
 
   it("draws calibrated outlines at true size and saves the size with them", async () => {
-    window.localStorage.setItem("hkai.drawingScale", "2");
     apiMock.saveProject.mockResolvedValue({});
     apiMock.capture.mockResolvedValueOnce({ capture_id: "cap-1", width: 8, height: 8, mode: "camera", mm_per_px: 0.05, capture_png_hex: "89504e47" });
     render(<App />);
     await createSample();
-    const scale = screen.getByRole("spinbutton", { name: /Scale of the drawing/ });
-    expect(scale).toHaveValue(2);
+    const scale = screen.getByRole("spinbutton", { name: /Projection drawing scale/ });
+    expect(scale).toHaveValue(10); // from the settings
     fireEvent.change(scale, { target: { value: "5" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Draw at true size" }));
     expect(screen.getByRole("spinbutton", { name: "Overlay Scale" })).toHaveValue(1);
     fireEvent.click(screen.getByRole("button", { name: "Undo edit" }));
-    expect(screen.getByRole("spinbutton", { name: /Scale of the drawing/ })).toHaveValue(5);
+    expect(screen.getByRole("spinbutton", { name: /Projection drawing scale/ })).toHaveValue(5);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(apiMock.saveProject).toHaveBeenCalled());
     const saved = apiMock.saveProject.mock.calls[0][1] as { drawing_scale: number; overlay_scale: number; samples: SampleData[] };
     expect([saved.drawing_scale, saved.overlay_scale, saved.samples[0].mmPerPx]).toEqual([5, 1, 0.05]);
-    expect(window.localStorage.getItem("hkai.drawingScale")).toBe("5");
     // An older project was placed with a typed scale and keeps it.
     apiMock.loadProject.mockResolvedValueOnce({ ...(await apiMock.loadProject()), overlay_scale: 1.4 });
     fireEvent.click(screen.getByRole("button", { name: "Load" }));
@@ -980,7 +978,26 @@ describe("pages", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Load" })[1]);
     await waitFor(() => expect(screen.getByRole("spinbutton", { name: "Overlay Scale" })).toHaveValue(1.4));
     expect(screen.getByRole("checkbox", { name: "Draw at true size" })).not.toBeChecked();
-    window.localStorage.removeItem("hkai.drawingScale");
+  });
+
+  it("starts with the drawing scale of the settings, and keeps the one an inspection has", async () => {
+    const scale = () => screen.getByRole("spinbutton", { name: /Projection drawing scale/ });
+    const settings = settingsInfo();
+    apiMock.getSettings.mockResolvedValue({ ...settings, settings: { ...settings.settings, drawing_scale: 20 } });
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(scale()).toHaveValue(20));
+    fireEvent.change(scale(), { target: { value: "5" } });
+    fireEvent.change(document.querySelector('input[type="file"][accept="application/pdf"]')!, { target: { files: [new File(["%PDF"], "b.pdf", { type: "application/pdf" })] } });
+    await waitFor(() => expect(scale()).toHaveValue(20)); // a new inspection
+    unmount();
+    apiMock.getSettings.mockResolvedValue(settings);
+  });
+
+  it("has the daily check as the first page and opens the inspection", async () => {
+    render(<App />);
+    const pages = within(screen.getByRole("navigation", { name: "Pages" })).getAllByRole("button");
+    expect(pages.map((button) => button.textContent!.replace(/(Not checked|OK|NG).*/, ""))).toEqual(["Daily check", "Inspection", "Settings"]);
+    expect(pages[1]).toHaveAttribute("aria-current", "page");
   });
 
   it("asks before unsaved settings are left, and leads from the daily check to the calibration", async () => {
