@@ -138,3 +138,10 @@ function Build-Screens {
     if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
     Move-Item -LiteralPath $new $dist
 }
+
+function Test-VCRuntime {
+    # An older one is not enough: with 14.25 to 14.34 PyTorch did not load on HKAI_AIKENSA PCs (WinError 1114, c10.dll).
+    $vc = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Installed -eq 1 } | Select-Object -First 1
+    return [bool]($vc -and [version]"$($vc.Major).$($vc.Minor)" -ge [version]'14.38')
+}

@@ -131,6 +131,16 @@ def test_scripts_parse() -> None:
 
 
 @windows_only
+def test_setup_does_not_accept_an_old_visual_c_runtime() -> None:
+    common = Path(__file__).resolve().parents[2] / "scripts" / "_common.ps1"
+    # Installed / Minor as the registry would give them; nothing at all when it was never installed.
+    found = ["@{Installed=1; Major=14; Minor=%d}" % minor for minor in (25, 34, 38, 44)] + ["@{Installed=0; Major=14; Minor=44}", "$null"]
+    check = f". {_quote(common)}; " + "; ".join(
+        f"function Get-ItemProperty {{ $v = {value}; if ($v) {{ [pscustomobject]$v }} }}; Test-VCRuntime" for value in found)
+    done = _powershell("-Command", check)
+    assert done.stdout.split() == ["False", "False", "True", "True", "False", "False"], done.stdout + done.stderr
+
+
 def test_shortcut_with_characters_the_pc_language_does_not_have(tmp_path: Path) -> None:
     """The factory PC is not set to Japanese: saving "AI自動投影.lnk" failed there with "AI????.lnk"."""
     # At least one of these scripts is missing in every Windows code page.

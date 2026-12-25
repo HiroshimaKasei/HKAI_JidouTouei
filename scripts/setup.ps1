@@ -98,7 +98,7 @@ try {
     Write-Step '1/5  Windows programs'
     Assert-Tool { Test-Native 'git.exe' @('--version') } 'Git.Git' 'Git'
     Assert-Tool { (Test-Native 'node.exe' @('-e', "process.exit(Number(process.versions.node.split('.')[0]) >= 20 ? 0 : 1)")) -and (Test-Native 'npm.cmd' @('--version')) } 'OpenJS.NodeJS.LTS' 'Node.js 20 or newer'
-    Assert-Tool { (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' -ErrorAction SilentlyContinue | Select-Object -First 1).Installed -eq 1 } 'Microsoft.VCRedist.2015+.x64' 'Microsoft Visual C++ runtime'
+    Assert-Tool { Test-VCRuntime } 'Microsoft.VCRedist.2015+.x64' 'Microsoft Visual C++ runtime'
     Assert-Tool { Test-WebView2 } 'Microsoft.EdgeWebView2Runtime' 'Microsoft Edge WebView2'
     if (-not (Test-Path -LiteralPath $VenvPy)) { Assert-Tool { [bool](Find-Python) } 'Python.Python.3.11' 'Python 3.11 (64-bit)' }
 

@@ -127,7 +127,7 @@ Python 3.11 recommended, Node.js 20+. `models/sam_vit_b_01ec64.pth` must be prov
 - **Camera service and picture values:** `backend/tests/test_camera.py` (simulated camera and simulated SDK), `CameraSection.test.tsx`, `CropSection.test.tsx`, `cropMath.test.ts`; crop cut out exactly, turned along with the picture, not used with another picture; chosen camera kept, never replaced; unplugging; one thread; values per serial number and only when saved; auto before manual; damaged `data/camera.json`. `conftest.py` isolates tests from the real file; keep that fixture.
 - **Access, start, update:** `backend/tests/test_access.py`, `backend/tests/test_desktop.py`; this PC only, foreign host names, window takeover, quit only from the window; every status code has a text; Desktop icon with characters the PC language lacks; update against a throwaway git remote (local changes, local commits, offline, switched off); screens replaced only by finished ones. After changing `scripts/`, also try the real thing with a throwaway clone.
 
-**Last check (25 December 2026, development PC):** backend 237 tests and frontend 129 tests passed, type check and build without errors. Setup, start from the icon, update, closing and an occupied port were run for real with a throwaway clone. This is not a check of the factory PC, a full-size camera picture or a GPU.
+**Last check (25 December 2026, development PC):** backend 238 tests and frontend 129 tests passed, type check and build without errors. Setup, start from the icon, update, closing and an occupied port were run for real with a throwaway clone. This is not a check of the factory PC, a full-size camera picture or a GPU.
 
 ## 7. Change process for future agents
 
