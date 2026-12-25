@@ -597,6 +597,17 @@ def test_she_knows_what_this_machine_is_and_what_she_likes():
         assert not [like for like in likes if like not in texts.prompt(language, False).system]
 
 
+def test_she_calls_people_minasama_whatever_the_model_says(client, ready):
+    for style in ASSISTANT_STYLES:
+        switch(client, assistant_style=style)
+        assert shown(ask(client, "だれのため？")) == (
+            "皆様のためなのだ！皆様と、皆様と、皆様の検査を手伝うのだ。皆様らしい輪郭なのだ。田中君のお名前は変えないのだ。")
+        prompt = texts.prompt("ja", False, style)
+        assert "「皆様」" in prompt.system and "「皆様」" in prompt.reminder
+    ask(client, "こんにちは")
+    assert "おまえ" not in json.dumps(asked()[-1]["messages"], ensure_ascii=False), "she does not learn it from her own answers"
+
+
 def test_she_talks_in_the_chosen_style_and_starts_again_with_another_one(client, ready):
     ask(client, "こんにちは")
     ask(client, "こんにちは")

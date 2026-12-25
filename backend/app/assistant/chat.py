@@ -144,6 +144,12 @@ _OFFER = re.compile(
 # a look-up the model wrote as text instead of asking for it
 _MARKUP = re.compile(r"</?(?:tool_call|tool_response|function|parameter|think)\b[^>\n]*>?", re.I)
 
+# She calls people 皆様 (wish of the owner). The model sometimes slips into おまえ or あなた, whatever it is told. A 君 behind
+# a word stays: it belongs to a name.
+_YOU = re.compile(
+    r"(?:お前|おまえ|オマエ|おめえ|てめえ|貴様|あんた|アンタ|あなた|アナタ|貴方|(?<![ぁ-んァ-ヶー一-龥々])(?:きみ|キミ|君)|みなさん|みなさま|皆さん)"
+    r"(?:たち|達|さま|様|さん|がた|方(?![法向])|ら(?!し))?")
+
 # when nothing was done the program says so, not the model
 _NOT_DONE = {
     "declined": {"noda": "分かったのだ。実行しないのだ。", "ja": "分かりました。実行しません。", "en": "All right, I will not do it."},
@@ -442,6 +448,7 @@ class _Shown:
 
     def _sentence(self, s: str) -> None:
         s = re.sub(r"\*\*|`|^#+ |^\s*(?:NOT )?DONE\b[.:,!]*\s*", "", s, flags=re.M)
+        s = _YOU.sub("皆様", s)
         if self.markup or _MARKUP.search(s):
             if tag := re.search(r"<(/?)(?:tool_call|tool_response|function|think)\b", s):
                 self.markup = not tag.group(1) and not re.search(r"</(?:tool_call|tool_response|think)", s)
