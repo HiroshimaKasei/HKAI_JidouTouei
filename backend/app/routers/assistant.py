@@ -3,17 +3,20 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 import json
 import queue
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app import state as app_state
+from app.assistant import voice_files
 from app.assistant.chat import MAX_QUESTION
+from app.assistant.llama import LlamaError
 from app.assistant.local_ai import Refused
 from app.assistant.service import Screen
+from app.assistant.voice import MAX_SOUND
 from app.routers._operator_guard import require_operator_lock
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
@@ -23,6 +26,15 @@ class AskBody(BaseModel):
     conversation: str = Field(min_length=1, max_length=80)
     question: str = Field(min_length=1, max_length=MAX_QUESTION)
     language: str = Field("ja", pattern="^(ja|en)$")
+
+
+class SpeakBody(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    language: str = Field("ja", pattern="^(ja|en)$")
+
+
+class VoiceBody(BaseModel):
+    ears: str = Field(max_length=40)
 
 
 class AnswerBody(BaseModel):
@@ -44,6 +56,7 @@ def _status() -> dict[str, Any]:
         "enabled": settings.assistant_enabled, "operate": settings.assistant_operate, "style": settings.assistant_style, "mcp": settings.mcp_enabled,
         "state": assistant.local.state, "error": assistant.local.error,
         "graphics": assistant.graphics(), "card": assistant.card(), "download": assistant.local.download.status(),
+        "voice": assistant.local.voice.status(),
     }
 
 
@@ -55,7 +68,8 @@ def status() -> dict[str, Any]:
 @router.get("/setup")
 def setup() -> dict[str, Any]:
     """What the Settings page shows about the AI model."""
-    return {**_status(), **app_state.assistant.local.describe()}
+    local = app_state.assistant.local
+    return {**_status(), **local.describe(), "voice_pack": local.voice.describe()}
 
 
 @router.post("/screen")
@@ -102,6 +116,37 @@ def forget(body: ForgetBody, _token: str = Depends(require_operator_lock)) -> di
     return {"ok": True}
 
 
+# -- her voice; the sound is neither stored nor logged --
+async def _voice(fn: Any, *args: Any) -> Any:
+    try:
+        return await run_in_threadpool(fn, *args)
+    except Refused as exc:
+        raise HTTPException(status_code=409, detail=exc.code) from exc
+    except LlamaError as exc:
+        raise HTTPException(status_code=503, detail="failed") from exc
+
+
+@router.post("/listen")
+async def listen(request: Request, language: Literal["ja", "en"] = "ja", expect: Literal["name", "question", "answer"] = "name",
+                 _token: str = Depends(require_operator_lock)) -> dict[str, Any]:
+    """One spoken sentence (16 kHz, 16 bit, mono). expect=name: only what is said with her name comes back."""
+    sound = bytearray()
+    async for chunk in request.stream():
+        sound += chunk
+        if len(sound) > MAX_SOUND:
+            raise HTTPException(status_code=413, detail="At most 20 seconds")
+    if not sound or len(sound) % 2:
+        raise HTTPException(status_code=422, detail="16 kHz, 16 bit, mono")
+    return await _voice(app_state.assistant.local.voice.hear, bytes(sound), language, expect)
+
+
+@router.post("/speak", response_class=Response)
+async def speak(body: SpeakBody, _token: str = Depends(require_operator_lock)) -> Response:
+    """One sentence as sound (WAV)."""
+    sound = await _voice(app_state.assistant.local.voice.say, body.text, body.language)
+    return Response(sound, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
 @router.post("/cards/{card_id}/answer")
 def answer_card(card_id: str, body: AnswerBody, _token: str = Depends(require_operator_lock)) -> dict[str, bool]:
     """`accepted` false: the question is no longer open, so the page must not do anything."""
@@ -116,8 +161,12 @@ def finish_card(card_id: str, body: FinishBody, _token: str = Depends(require_op
 
 @router.post("/retry")
 def retry(_token: str = Depends(require_operator_lock)) -> dict[str, Any]:
+    local = app_state.assistant.local
     if app_state.settings_service.get().assistant_enabled:
-        app_state.assistant.local.launch()
+        if local.state == "ready":
+            local.voice.launch()  # only her voice failed
+        else:
+            local.launch()
     return _status()
 
 
@@ -128,6 +177,17 @@ def download(_token: str = Depends(require_operator_lock)) -> dict[str, Any]:
         local.download.fetch(local.build())
     except Refused as exc:
         raise HTTPException(status_code=409, detail=exc.code) from exc
+    return setup()
+
+
+@router.post("/voice/download")
+def download_voice(body: VoiceBody, _token: str = Depends(require_operator_lock)) -> dict[str, Any]:
+    if body.ears not in [item.id for item in voice_files.EARS]:
+        raise HTTPException(status_code=404, detail="Unknown size")
+    if voice_files.pack_files() is None:
+        raise HTTPException(status_code=409, detail="python")
+    if not app_state.assistant.local.download.fetch_voice(body.ears):
+        raise HTTPException(status_code=409, detail="busy")
     return setup()
 
 

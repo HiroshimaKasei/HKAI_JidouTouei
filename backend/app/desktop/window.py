@@ -11,6 +11,7 @@ import ctypes
 import json
 import threading
 import time
+import traceback
 from pathlib import Path
 from typing import Any
 import urllib.request
@@ -18,6 +19,7 @@ import webbrowser
 
 from app import config
 from app.desktop import startup_status
+from app.desktop.launch import tell
 from app.desktop.single_instance import LAUNCHER, WINDOW, WINDOW_TITLE, InstanceLock, bring_window_to_front, is_held
 
 LOADING_PAGE = Path(__file__).with_name("loading.html")
@@ -110,6 +112,24 @@ def run(url: str) -> int:
     if not lock.acquired:
         bring_window_to_front()
         return 0
+    failed = False
+    try:
+        show_window(url)
+    except Exception:
+        failed = True
+        config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+        (config.LOG_DIR / "window-error.log").write_text(traceback.format_exc(), encoding="utf-8")
+    finally:
+        lock.release()
+    if failed:
+        tell("画面を開けませんでした。bat\\setup.bat をもう一度実行してください。\n"
+             f"The window could not be opened. Run bat\\setup.bat again.\n\n{config.LOG_DIR / 'window-error.log'}")
+    quit_server(url)  # also without a window: nobody would see that it still runs
+    return int(failed)
+
+
+def show_window(url: str) -> None:
+    """Until it is closed."""
     import webview
 
     with contextlib.suppress(Exception):  # its own button and icon in the taskbar, not Python's
@@ -150,6 +170,3 @@ def run(url: str) -> int:
         webview.start(gui="edgechromium", private_mode=False, storage_path=str(config.DATA_DIR / "window"), icon=str(ICON))
     finally:
         closed.set()
-        lock.release()
-        quit_server(url)
-    return 0

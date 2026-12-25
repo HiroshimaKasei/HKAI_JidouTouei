@@ -14,6 +14,7 @@ from uuid import uuid4
 import zipfile
 
 from app.config import PROJECTS_DIR
+from app.services.folders import move_folder
 
 MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
 
@@ -127,12 +128,12 @@ class ProjectService:
         destination = self.project_dir(project_id)
         backup = transaction / "b"
         if destination.exists():
-            os.replace(destination, backup)
+            move_folder(destination, backup)
         try:
-            os.replace(staging, destination)
+            move_folder(staging, destination)
         except BaseException:
             if backup.exists():
-                os.replace(backup, destination)
+                move_folder(backup, destination)
             raise
         if backup.exists() and not preserve_backup:
             shutil.rmtree(backup, ignore_errors=True)

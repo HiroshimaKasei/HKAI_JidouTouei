@@ -9,11 +9,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import types
+import venv
 
 import pytest
 
 from app import config
-from app.desktop import single_instance, startup_status, window
+from app.desktop import launch, single_instance, startup_status, window
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
@@ -90,6 +93,20 @@ def test_closing_early_still_ends_the_server(monkeypatch) -> None:
 
 
 @windows_only
+def test_a_window_that_cannot_open_says_so_and_leaves_no_server_behind(tmp_path: Path, monkeypatch) -> None:
+    name = f"Local\\HKAI-test-window-{os.getpid()}"
+    told, ended = [], []
+    monkeypatch.setattr(window, "WINDOW", name)
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path / "logs")
+    monkeypatch.setattr(window, "tell", told.append)
+    monkeypatch.setattr(window, "quit_server", lambda url: ended.append((url, single_instance.is_held(name))))
+    monkeypatch.setitem(sys.modules, "webview", None)  # as if the package were missing
+    assert window.run("http://127.0.0.1:1") == 1
+    assert len(told) == 1 and "setup.bat" in told[0] and ended == [("http://127.0.0.1:1", False)]
+    assert "webview" in (tmp_path / "logs" / "window-error.log").read_text(encoding="utf-8")
+
+
+@windows_only
 def test_only_one_instance() -> None:
     name = f"Local\\HKAI-test-{os.getpid()}"
     first = single_instance.InstanceLock(name)
@@ -128,6 +145,65 @@ def test_scripts_parse() -> None:
     check = f"foreach ($f in {names}) {{ $e = $null; [void][Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); $e }}"
     done = _powershell("-Command", check)
     assert done.returncode == 0 and not done.stdout.strip(), done.stdout
+
+
+@windows_only
+def test_the_icon_starts_without_a_visible_console(tmp_path: Path) -> None:
+    root = tmp_path / "AI (6GO) x"  # characters that are special for cmd.exe
+    for folder in ("bat", "scripts", "backend/app"):
+        (root / folder).mkdir(parents=True)
+    shutil.copy(ROOT / "bat" / "start.bat", root / "bat")
+    shutil.copytree(ROOT / "backend" / "app" / "desktop", root / "backend" / "app" / "desktop")
+    for name in ("__init__.py", "config.py"):
+        shutil.copy(ROOT / "backend" / "app" / name, root / "backend" / "app")
+    venv.create(root / ".venv", with_pip=False)
+    # Instead of the start: notes its options and whether a person sees its console, also that of a program it runs.
+    (root / "scripts" / "run.ps1").write_text("""
+$w = Add-Type -PassThru -Name W -Namespace T -MemberDefinition '[DllImport("kernel32")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr w);'
+cmd.exe /c exit 0
+[IO.File]::WriteAllText("$PSScriptRoot\\..\\ran.txt", "options=$args visible=$($w::IsWindowVisible($w::GetConsoleWindow()))")
+""", encoding="utf-8-sig")
+    ran = root / "ran.txt"
+
+    def start(*options: str) -> tuple[str, bool]:
+        """What the start noted, and whether start.bat was still there when it did."""
+        ran.unlink(missing_ok=True)
+        batch = subprocess.Popen(["cmd.exe", "/c", str(root / "bat" / "start.bat"), *options], stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NEW_CONSOLE,
+                                 startupinfo=subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=7))  # minimised, as the icon does
+        for _ in range(600):
+            if ran.is_file() and ran.read_text(encoding="utf-8"):
+                break
+            time.sleep(0.05)
+        waited = batch.poll() is None
+        batch.wait(30)
+        return ran.read_text(encoding="utf-8"), waited
+
+    assert start() == ("options= visible=False", False), "the black window is gone before the start has done anything"
+    assert start("-NoUpdate")[0] == "options=-NoUpdate visible=True", "to see what happens"
+
+
+def test_a_start_that_fails_before_the_window_is_there_says_so(monkeypatch) -> None:
+    told = []
+    monkeypatch.setattr(launch, "tell", told.append)
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    for code, window_open, messages in ((0, False, 0), (1, True, 0), (1, False, 1)):
+        told.clear()
+        monkeypatch.setattr(launch.subprocess, "run", lambda *_a, **_k: types.SimpleNamespace(returncode=code))
+        monkeypatch.setattr(launch, "is_held", lambda _name: window_open)
+        assert launch.main() == code and len(told) == messages
+
+
+@windows_only
+def test_an_unexpected_error_of_the_start_is_shown_and_logged(tmp_path: Path) -> None:
+    root = tmp_path / "program"
+    shutil.copytree(SCRIPTS, root / "scripts")
+    (root / ".venv" / "Scripts").mkdir(parents=True)
+    (root / ".venv" / "Scripts" / "pythonw.exe").write_text("not a program", encoding="ascii")
+    # Its window cannot be started: an error that run.ps1 does not expect. The other port keeps it away from a real one.
+    done = _powershell("-File", str(root / "scripts" / "run.ps1"), "-NoUpdate", env={"HKAI_PORT": "18020"})
+    status = startup_status.read(root / "data" / "startup.json")
+    assert done.returncode == 1 and status and status["steps"]["server"]["state"] == "failed"
+    assert "The start failed." in (root / "logs" / "update.log").read_text(encoding="utf-8-sig")
 
 
 @windows_only

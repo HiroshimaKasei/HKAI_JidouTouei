@@ -27,7 +27,7 @@ from app.services.settings_service import AppSettings
 
 log = logging.getLogger(__name__)
 
-CONFIRM_S = 20.0
+CONFIRM_S = 30.0  # she reads the question aloud first, and a spoken はい takes a few seconds to be understood
 WORK_S = 180.0  # longest wait for the page after はい: a capture with a slow outline
 SCREEN_S = 15.0  # the page reports every few seconds; after this it does not count as open
 WHERE = "a person can switch it on in 設定 → あい-ちゃん"
@@ -56,6 +56,7 @@ class Screen(BaseModel):
     unsaved_changes: bool = False
     captured: bool = False
     outline_waits_for_a_person: bool = False
+    outline_id: str = Field("", max_length=200)  # of the outline a person sees now; another one has another id
     samples: list[ScreenSample] = Field(default_factory=list, max_length=500)
     message: str = Field("", max_length=500)
 
@@ -68,7 +69,7 @@ class Card:
     question: Question
     deadline: float
     id: str = field(default_factory=lambda: uuid4().hex)
-    answer: str = ""  # yes / no / off / stopped
+    answer: str = ""  # yes / no / off / stopped / changed
     answered: threading.Event = field(default_factory=threading.Event)
     result: dict[str, Any] | None = None
     finished: threading.Event = field(default_factory=threading.Event)
@@ -127,6 +128,8 @@ class Assistant:
     # -- the page --
     def report(self, screen: Screen) -> None:
         self.screen, self._screen_at = screen, time.monotonic()
+        # はい is for the outline that was there when it was asked, not for the one after it.
+        self._withdraw("changed", lambda card: card.question.action == "accept_outline" and card.question.args["outline"] != screen.outline_id)
 
     def screen_age_text(self) -> str:
         if self.screen is None:
@@ -208,6 +211,7 @@ class Assistant:
                     "": ("expired", f"not done: nobody answered within {CONFIRM_S:g} s"),
                     "off": ("off", "not done: operating was switched off"),
                     "stopped": ("stopped", "not done: the question was withdrawn"),
+                    "changed": ("changed", "not done: there is another outline on the screen now. The person has to look at it first"),
                 }.get(card.answer, ("declined", "not done: the person at the screen answered いいえ (no)")))
             if not card.finished.wait(WORK_S):
                 raise CommandError("no_answer", "the person agreed, but the screen has not said how it ended. Look at the screen")
@@ -217,7 +221,8 @@ class Assistant:
         done = card.result or {}
         if not done.get("ok"):
             raise CommandError("failed", f"not done: {done.get('message') or 'the program could not do it'}")
-        return {"done": True, "message": done.get("message") or None}
+        return {"done": True, "message": done.get("message") or None,
+                "an_outline_waits_for_マスクを確定": bool(self.screen and self.screen.outline_waits_for_a_person)}
 
     def _wait_for_answer(self, card: Card, stop: threading.Event | None) -> None:
         while not card.answered.wait(0.1):

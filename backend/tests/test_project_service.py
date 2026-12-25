@@ -105,3 +105,28 @@ def test_import_accepts_manifest_with_directory_entries(tmp_path, monkeypatch):
         archive.writestr("manifest.json", json.dumps(manifest))
     assert svc.import_archive(archive_path) == "abc"
     assert (tmp_path / "abc" / "samples" / "001" / "capture.png").read_bytes() == b"capture"
+
+
+def test_a_virus_scanner_that_holds_new_files_does_not_stop_a_save(tmp_path, monkeypatch):
+    from app.services import folders
+
+    real_replace, tries = os.replace, []
+
+    def busy(source, target):
+        tries.append(source)
+        if len(tries) < 3:
+            raise PermissionError(13, "Access is denied")
+        real_replace(source, target)
+
+    monkeypatch.setattr(folders, "WAITS", (0, 0, 0))
+    monkeypatch.setattr(folders.os, "replace", busy)
+    (tmp_path / "new").mkdir()
+    folders.move_folder(tmp_path / "new", tmp_path / "project")
+    assert (tmp_path / "project").is_dir() and len(tries) == 3
+    tries.clear()
+    monkeypatch.setattr(folders.os, "replace", lambda *_paths: (tries.append(1), (_ for _ in ()).throw(PermissionError(13, "denied"))))
+    try:
+        folders.move_folder(tmp_path / "project", tmp_path / "other")
+        raise AssertionError("a lock that stays is a failure")
+    except PermissionError:
+        assert len(tries) == 4

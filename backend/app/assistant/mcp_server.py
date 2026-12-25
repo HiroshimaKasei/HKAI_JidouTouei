@@ -33,11 +33,13 @@ _HOSTS = ["127.0.0.1:*", "localhost:*", "[::1]:*", "127.0.0.1", "localhost", "[:
 INSTRUCTIONS = """\
 AI自動投影 is the program of the AI自動投影機, an AI-assisted projection machine (get_manual tells more). It lays the outline of a product cross-section, taken with a camera, over its drawing PDF so that a person can
 compare them. These commands read its state and, when switched on, operate it. Operating commands open a question on its
-screen; a person there answers はい / いいえ within 20 seconds. If a command answers "not done", nothing happened: say so, and
+screen; a person there answers はい / いいえ within 30 seconds. If a command answers "not done", nothing happened: say so, and
 do not repeat it unless the person asks. Never guess a drawing or an inspection: when several match, ask which one.
 The program does not judge: never say from this data that a part passes, fails, or has a certain size. Positions are display
-pixels, and an outline drawn at true size is not a measurement. A person accepts every outline on the screen.
-Accepting outlines, moving or deleting samples, changing settings and pictures are not available."""
+pixels, and an outline drawn at true size is not a measurement. A usual inspection: open_drawing, take_picture, a person
+compares the proposed outline with the part on the screen, accept_outline, save_project. Never call accept_outline before the
+person has told you that the outline is right: you cannot see it, and each step has its own はい.
+Moving or deleting samples, changing settings and pictures are not available."""
 
 
 def build_server(assistant: Assistant) -> Any:

@@ -5,6 +5,7 @@
   and says why.
 * SAM comes first: while SAM uses the graphics card the model process is frozen, and goes on afterwards. When SAM still
   runs out of memory, the assistant is closed and SAM tries once more.
+* Her voice (:mod:`.voice`) starts after the model and takes only memory that is left over.
 """
 from __future__ import annotations
 
@@ -19,9 +20,10 @@ from app import config
 from app.assistant import catalog
 from app.assistant.chat import Chat
 from app.assistant.core import Caller
-from app.assistant.download import AssistantDownload
+from app.assistant.download import VOICE, AssistantDownload
 from app.assistant.gpu import GB
 from app.assistant.llama import LlamaError, LlamaServer, Stopped
+from app.assistant.voice import Voice
 from app.services.settings_service import AppSettings
 
 if TYPE_CHECKING:
@@ -61,6 +63,7 @@ class LocalAi:
         self._stop: threading.Event | None = None  # ends the answer that is being written
         self._sam = 0  # SAM uses the graphics card now
         self._sam_lock = threading.Lock()
+        self.voice = Voice(self)
 
     # -- facts --
     def build(self) -> catalog.Build:
@@ -114,9 +117,14 @@ class LocalAi:
             self._set("off")
         elif not old.assistant_enabled or self.state == "error":
             self.launch()
+        else:
+            self.voice.apply(new, old)
 
-    def _arrived(self, _name: str) -> None:
-        if self.assistant.settings().assistant_enabled and self._server is None and not self._closed.is_set():
+    def _arrived(self, name: str) -> None:
+        if name.startswith(VOICE):
+            if self.state == "ready" and (self.voice.state != "ready" or name == f"{VOICE}{self.assistant.settings().assistant_ears}"):
+                self.voice.launch()
+        elif self.assistant.settings().assistant_enabled and self._server is None and not self._closed.is_set():
             self.launch()
 
     def launch(self) -> None:
@@ -155,6 +163,9 @@ class LocalAi:
                 self.memory_gb = round(max(0, after.used - before.used) / GB, 2) if before and after else None
                 self._set("ready")
             log.info("local AI ready: %s, %d word-pieces, %s GB", catalog.MODEL_LABEL, context, self.memory_gb)
+            self.voice.launch()
+            if cancel.is_set():  # switched off in this moment
+                self.voice.shut()
             self._watch(server, cancel)
         except Stopped:
             pass
@@ -166,18 +177,22 @@ class LocalAi:
 
     def _context(self) -> int:
         """The largest reading memory that fits beside Windows and SAM."""
-        memory = self.assistant.gpu.memory()
-        if memory is None:
+        if self.assistant.gpu.memory() is None:
             raise Refused("no_gpu")
+        for context in catalog.CONTEXTS:
+            if self.room_for(catalog.need_gb(context)):
+                return context
+        raise Refused("memory")
+
+    def room_for(self, need_gb: float) -> bool:
+        """Is that much of the graphics card free beside Windows and SAM?"""
         from app import state as app_state
         from app.assistant.service import sam_bytes
 
+        memory = self.assistant.gpu.memory()
         on_card = app_state.sam_service.gpu_status()["active_device"] == "cuda"
         keep = catalog.SPARE_GB + (max(0.0, catalog.SAM_GB - sam_bytes() / GB) if on_card else 0)
-        for context in catalog.CONTEXTS:
-            if memory.free / GB - catalog.need_gb(context) >= keep:
-                return context
-        raise Refused("memory")
+        return memory is not None and memory.free / GB - need_gb >= keep
 
     def _fail(self, cancel: threading.Event, code: str) -> None:
         with self._lock:
@@ -187,7 +202,8 @@ class LocalAi:
             self._set("error", code)
 
     def _shut(self) -> None:
-        """End the process; its graphics memory is free when this returns."""
+        """End the processes; their graphics memory is free when this returns."""
+        self.voice.shut()
         with self._lock:
             self._cancel.set()
             if self._stop is not None:
@@ -205,9 +221,14 @@ class LocalAi:
                 log.warning("local AI ended: %s", server.last_error())
                 self._fail(cancel, "failed")
                 return
+            self.voice.look_after()
             memory = self.assistant.gpu.memory()
             low = low + 1 if memory is not None and memory.free / GB < catalog.LOW_GB else 0
             if low >= 3:
+                if self.voice.on_card:  # her ears go to the processor first
+                    self.voice.launch("cpu")
+                    low = 0
+                    continue
                 self._fail(cancel, "memory")
                 return
 
@@ -220,6 +241,8 @@ class LocalAi:
             if self._sam == 1 and self._server is not None:
                 with contextlib.suppress(OSError):
                     self._server.freeze()
+            if self._sam == 1:
+                self.voice.freeze()
         try:
             yield
         finally:
@@ -228,6 +251,14 @@ class LocalAi:
                 if self._sam == 0 and self._server is not None:
                     with contextlib.suppress(OSError):
                         self._server.thaw()
+                if self._sam == 0:
+                    self.voice.thaw()
+
+    def hold(self, server: LlamaServer) -> None:
+        """A process that starts just while SAM works."""
+        with self._sam_lock:
+            if self._sam:
+                server.freeze()
 
     def give_way(self) -> bool:
         """SAM ran out of graphics memory. True = something was freed, and it is worth another try."""

@@ -51,6 +51,7 @@ LOOKUPS = {
 }
 OPERATIONS = {
     "take_picture": _ORDER + "Capture a picture (撮影して).",
+    "accept_outline": _ORDER + "Accept the outline that waits on the screen (確定して, この輪郭でいい).",
     "open_drawing": _ORDER + "Open a drawing and start a new inspection (〜の図面を開いて). drawing = the number the person said.",
     "open_project": _ORDER + "Open a saved inspection (〜の検査を開いて). project = the name or id the person said.",
     "save_project": _ORDER + "Save the open inspection (保存して).",
@@ -89,12 +90,16 @@ _QUESTION = re.compile(
     r"|ても?(?:いい|良い|よい|大丈夫)|\bhow\b|\bwhy\b|\bwhat (?:is|are|does|do|happens)\b|\bwhere\b|\bwhen (?:do|should|must)\b"
     r"|\bmay i\b|\bcan i\b|\bshould i\b", re.I)
 _PLAIN_ORDER = re.compile(
-    r"(?:撮影|撮|写真|画像|図面|検査|プロジェクト|保存|セーブ|開).*?(?:[いしっ]?[てで]|お願い(?:します)?)(?:ください|下さい|ちょうだい|ね|よ)?[。.!！\s]*$"
-    r"|^\W*(?:please |ok(?:ay)?,? )?(?:capture|take|open|load|save|start)\b[^?]*$", re.I | re.S)
+    r"(?:撮影|撮|写真|画像|図面|検査|プロジェクト|保存|セーブ|開|確定|マスク|輪郭).*?(?:[いしっ]?[てで]|お願い(?:します)?)(?:ください|下さい|ちょうだい|ね|よ)?[。.!！\s]*$"
+    r"|^\W*(?:please |ok(?:ay)?,? )?(?:capture|take|open|load|save|start|accept|confirm)\b[^?]*$", re.I | re.S)
 # asked for in the form of an order, but looking it up is all there is to do
 _LOOK = re.compile(r"(?:探|さが|捜)して|調べて|しらべて|教えて|おしえて|見せて|みせて|確認して|確かめて", re.I)
 # "it was done", as an answer to an order
-_CLAIM = re.compile(r"(?:しました|ました|完了です|完了なのだ|(?<!なかっ)[ただ]のだ)|\b(?:has|have|was|were|is now|i've|i)\b.{0,30}\b(?:opened|saved|captured|taken|done|started)\b", re.I | re.S)
+_CLAIM = re.compile(r"(?:しました|ました|完了です|完了なのだ|(?<!なかっ)[ただ]のだ)|\b(?:has|have|was|were|is now|i've|i)\b.{0,30}\b(?:opened|saved|captured|taken|done|started|accepted|confirmed)\b", re.I | re.S)
+# The person has to speak of the step itself: 「確定して」 without an outline is no reason to capture. An outline is accepted
+# only by somebody who looked at it, so she never proposes that by herself.
+_CAPTURE = re.compile(r"撮|写真|画像|測|検査を?(?:始|開始|スタート)|\b(?:capture|picture|photo|shot|take|start)\b", re.I)
+_ACCEPT = re.compile(r"確定|決定|マスク|輪郭.{0,12}(?:いい|良い|よい|OK|オーケー|使)|\b(?:accept|confirm)\b|\boutline\b.{0,20}\b(?:fine|good|ok(?:ay)?|right)\b", re.I)
 _NAMED = {"open_drawing": "drawing", "open_project": "project"}
 
 
@@ -112,6 +117,10 @@ def why_not(name: str, args: dict[str, Any], question: str, said: str) -> str | 
     that the person did not name (``said``: everything the person wrote in this conversation)."""
     if _QUESTION.search(wide(question)):
         return "the person asked a question and gave no order. Answer the question in words"
+    if name == "take_picture" and not _CAPTURE.search(wide(question)):
+        return "the person has not said to capture a picture. Tell them what is missing"
+    if name == "accept_outline" and not _ACCEPT.search(wide(question)):
+        return "the person has not said to accept the outline. Ask them to compare it with the part first"
     if key := _NAMED.get(name):
         what, words = fold(str(args.get(key) or "")), fold(said)
         if not what or not any(what[i:i + 3] in words for i in range(max(1, len(what) - 2))):
@@ -144,6 +153,9 @@ _NOT_DONE = {
                 "en": "Another question is open on the screen. Answer it first, then tell me again."},
     "claimed": {"noda": "ごめんなのだ、まだ実行していないのだ。もう一度はっきり言ってほしいのだ。",
                 "ja": "すみません、まだ実行していません。もう一度はっきり言ってください。", "en": "Sorry, nothing was done yet. Please tell me once more."},
+    "changed": {"noda": "輪郭が変わったから、確定していないのだ。もう一度、画面で形を見てほしいのだ。",
+                "ja": "輪郭が変わったので、確定していません。もう一度、画面で形を見てください。",
+                "en": "The outline has changed, so it was not accepted. Please look at it once more."},
     "off": {"noda": "実行していないのだ。", "ja": "実行していません。", "en": "It was not done."},
 }
 
@@ -153,7 +165,7 @@ def _own_words(code: str, language: str, style: str) -> str:
     return words["noda" if (language, style) == ("ja", "noda") else language]
 
 
-_OVER = ("declined", "expired", "stopped", "off", "pending", "no_screen")
+_OVER = ("declined", "expired", "stopped", "off", "pending", "no_screen", "changed")
 _WEEKDAYS = {"ja": ("月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日"),
              "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")}
 

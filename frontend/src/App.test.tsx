@@ -124,6 +124,9 @@ const apiMock = vi.hoisted(() => {
     answerAssistantCard: vi.fn(),
     finishAssistantCard: vi.fn(),
     downloadAssistant: vi.fn(),
+    downloadVoice: vi.fn(),
+    listenAssistant: vi.fn(),
+    speakAssistant: vi.fn(),
     cancelAssistantDownload: vi.fn(),
     retryAssistant: vi.fn(),
     downloadSamModel: vi.fn(),
@@ -142,7 +145,7 @@ function settingsInfo(overrides: { drawingsConfigured?: boolean; selection?: "bo
     settings: {
       drawings_dir: configured ? "D:\\drawings" : "", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: overrides.selection ?? "both", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: overrides.autoOutline ?? false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, drawing_scale: 10, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: overrides.drive ? "google" : "local",
+      auto_outline: overrides.autoOutline ?? false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", assistant_voice: true, assistant_speaker: "zundamon", assistant_ears: "large-v3-turbo", assistant_volume: 100, mcp_enabled: false, mcp_operate: false, drawing_scale: 10, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: overrides.drive ? "google" : "local",
       google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
     folders: {
@@ -170,6 +173,16 @@ apiMock.getCalibration.mockResolvedValue({
 });
 
 vi.mock("./api", () => apiMock);
+// The microphone of the PC: `say` = somebody said a sentence.
+const microphone = vi.hoisted(() => ({
+  say: () => undefined as void, open: async () => true, close: () => undefined, forget: () => undefined, talking: () => false, deaf: { current: false },
+}));
+vi.mock("./hooks/useMicrophone", () => ({
+  useMicrophone: (sentence: (sound: ArrayBuffer) => void) => {
+    microphone.say = () => sentence(new ArrayBuffer(2));
+    return microphone;
+  },
+}));
 
 function pdfFile(name: string): File {
   return new File(["%PDF-1.4"], name, { type: "application/pdf" });
@@ -231,6 +244,41 @@ describe("AI-chan, agents and the graphics card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByLabelText("Type a question (Enter sends it)")).toBeNull();
     expect(screen.getByRole("button", { name: "Ask Ai-chan" })).toBeInTheDocument();
+  });
+
+  it("leads from her missing voice to its download in Settings", async () => {
+    const missing = assistantStatus({ enabled: true, state: "ready", voice: { state: "missing", error: "", credit: "", on_cpu: false } });
+    apiMock.getAssistantStatus.mockResolvedValue(missing);
+    apiMock.reportScreen.mockResolvedValue(missing);
+    apiMock.getGoogleStatus.mockResolvedValue({ state: "no_client", email: "", connected_at: "", client_id: "", signing_in: false, error: "" });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ai-chan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voice" }));
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Voice and microphone" })).toBeInTheDocument();
+  });
+
+  it("does it after a spoken Yes too, and shows at the top that the microphone is open", async () => {
+    const talking = (card: unknown) => assistantStatus({ enabled: true, operate: true, state: "ready", card, voice: { state: "ready", error: "", credit: "VOICEVOX:ずんだもん", on_cpu: false } });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn() } });
+    apiMock.getAssistantStatus.mockResolvedValue(talking(null));
+    apiMock.reportScreen.mockResolvedValue(talking(null));
+    apiMock.speakAssistant.mockRejectedValue(new Error("no sound here"));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ai-chan" }));
+    await screen.findByText(/VOICEVOX/);
+    fireEvent.click(screen.getByRole("button", { name: "Microphone" }));
+    expect(await screen.findByRole("button", { name: "Ai-chan (The microphone is open)" })).toBeInTheDocument();
+    apiMock.reportScreen.mockResolvedValue(talking(assistantCard("capture")));
+    expect(await screen.findByText('Say "Yes" or "No"', undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(apiMock.speakAssistant).toHaveBeenCalledWith("Do it: capture?", "en", expect.anything());
+    apiMock.listenAssistant.mockResolvedValue({ called: false, text: "", yes: true });
+    act(() => microphone.say());
+    await waitFor(() => expect(apiMock.finishAssistantCard).toHaveBeenCalledWith("card-capture", true, ""));
+    expect(apiMock.listenAssistant).toHaveBeenCalledWith(expect.any(ArrayBuffer), "en", "answer");
+    expect(apiMock.answerAssistantCard).toHaveBeenCalledWith("card-capture", true);
+    expect(apiMock.capture).toHaveBeenCalledTimes(1);
+    delete (navigator as { mediaDevices?: unknown }).mediaDevices;
   });
 
   it("does what an agent asks only after Yes, the same way as the button, and says how it ended", async () => {
@@ -1042,6 +1090,31 @@ describe("automatic outline", () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Capture" }));
   }
+
+  it("accepts for the assistant only the outline that the question was about, and only after Yes", async () => {
+    let card: ReturnType<typeof assistantCard> | null = null;
+    apiMock.answerAssistantCard.mockResolvedValue(true);
+    apiMock.getAssistantStatus.mockResolvedValue(assistantStatus({ mcp: true }));
+    apiMock.reportScreen.mockImplementation(async () => assistantStatus({ mcp: true, card }));
+    await captureWhenReady();
+    await screen.findByText(/If it matches the picture, press Accept Mask/);
+    await waitFor(() => expect(apiMock.reportScreen).toHaveBeenLastCalledWith(expect.objectContaining({ outline_waits_for_a_person: true, outline_id: "auto-1/1/1" })), { timeout: 8000 });
+
+    card = { ...assistantCard("accept_outline", { outline: "auto-1/0/0" }), id: "card-old" }; // another outline than the one on the screen
+    fireEvent.click(await screen.findByRole("button", { name: "Yes" }, { timeout: 8000 }));
+    await waitFor(() => expect(apiMock.finishAssistantCard).toHaveBeenCalledWith("card-old", false, "there is another outline on the screen now"));
+    expect(apiMock.acceptMask).not.toHaveBeenCalled();
+
+    card = { ...assistantCard("accept_outline", { outline: "auto-1/1/1" }), id: "card-new" };
+    const yes = await screen.findByRole("button", { name: "Yes" }, { timeout: 8000 });
+    expect(apiMock.acceptMask).not.toHaveBeenCalled();
+    fireEvent.click(yes);
+    await waitFor(() => expect(apiMock.finishAssistantCard).toHaveBeenCalledWith("card-new", true, ""));
+    expect(apiMock.acceptMask).toHaveBeenCalledWith("auto-1", 1, 1);
+    expect(await screen.findByText("Sample 001 (P1)")).toBeInTheDocument();
+    apiMock.reportScreen.mockResolvedValue(assistantStatus());
+    apiMock.getAssistantStatus.mockResolvedValue(assistantStatus());
+  }, 30000);
 
   it("shows the outline after a capture, waits for the operator to accept it and keeps its points", async () => {
     await captureWhenReady();

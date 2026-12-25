@@ -1,6 +1,7 @@
 """The commands of this program. Answers never contain folders of this PC, accounts, pictures or keys.
 
-Nothing here accepts an outline, moves a sample, deletes, changes a setting, or says whether a part is good.
+An outline is accepted only by a person who sees it and says はい. Nothing here moves a sample, deletes, changes a setting, or
+says whether a part is good.
 """
 from __future__ import annotations
 
@@ -150,9 +151,21 @@ def get_manual(_assistant: Assistant, inputs: ManualChoice) -> dict[str, Any]:
 
 # -- operating: every one of these is asked on the screen first ---------------------------------------
 @command("take_picture", "O", "Press the capture button: takes a picture, and the outline of the part is proposed if that is switched on. "
-         "A person accepts the outline.")
+         "Whether an outline waits for a person stands in the answer.")
 def take_picture(_assistant: Assistant, _inputs: Inputs) -> Question:
     return Question("撮影しますか？", "Capture a picture now?", "capture")
+
+
+@command("accept_outline", "O", "Accept the outline that is proposed on the screen (マスクを確定); it becomes a sample of the inspection. Only when a person told "
+         "you to: they compare it with the part on the screen, you cannot see it.")
+def accept_outline(assistant: Assistant, _inputs: Inputs) -> Question:
+    screen = assistant.screen
+    if screen is None or not screen.outline_waits_for_a_person:
+        raise CommandError("refused", "no outline waits on the screen. Capture a picture first")
+    if not screen.outline_id:
+        raise CommandError("refused", "the outline cannot be seen now, another page is open. The person has to open the inspection page first")
+    return Question("画面の輪郭は、部品の形と合っていますか？ この輪郭で確定しますか？", "Does the outline on the screen follow the part? Accept it?",
+                    "accept_outline", {"outline": screen.outline_id})
 
 
 @command("open_drawing", "O", "Open a drawing and start a new inspection with it.", DrawingChoice)

@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { AssistantTalk, Turn } from "../hooks/useAssistant";
-import { assistantProblem } from "../assistantText";
+import type { Talking } from "../hooks/useTalking";
+import { assistantProblem, talkingNotice, talkingState } from "../assistantText";
 import { translate, type Language, type TranslationKey } from "../i18n";
 import { AiChan, type Mood } from "./aichan/AiChan";
 import { useLook } from "./aichan/look";
+import { MicrophoneIcon, SpeakerIcon } from "./VoiceIcons";
 
 type Props = {
   language: Language;
   talk: AssistantTalk;
+  voice: Talking;
   mood: Mood;
-  still: boolean;
-  onStill: (still: boolean) => void;
   onClose: () => void;
   onButton: (page: string) => void;
   // The title moves the window.
@@ -27,7 +28,7 @@ const LOOKED: Record<string, TranslationKey> = {
   search_drawings: "aiLookDrawings", get_gpu_memory: "aiLookGpu", get_settings: "aiLookSettings",
 };
 const OPERATED: Record<string, TranslationKey> = {
-  take_picture: "capture", open_drawing: "chooseDrawing", open_project: "load", save_project: "save",
+  take_picture: "capture", accept_outline: "acceptMask", open_drawing: "chooseDrawing", open_project: "load", save_project: "save",
 };
 const RESULTS: Record<string, TranslationKey> = { done: "aiDone", declined: "aiDeclined", expired: "aiExpired", stopped: "aiStopped" };
 const NOTES: Record<Exclude<Turn["note"], "">, TranslationKey> = {
@@ -36,7 +37,7 @@ const NOTES: Record<Exclude<Turn["note"], "">, TranslationKey> = {
 const STATES: Record<string, TranslationKey> = { reading: "aiReading", looking: "aiLooking", asking: "aiAsking" };
 const BUTTONS: Record<string, TranslationKey> = { settings: "settings", drawings: "chooseDrawing", projects: "load", daily_check: "daily" };
 
-export function AssistantChat({ language, talk, mood, still, onStill, onClose, onButton, onDrag }: Props) {
+export function AssistantChat({ language, talk, voice, mood, onClose, onButton, onDrag }: Props) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -45,6 +46,8 @@ export function AssistantChat({ language, talk, mood, still, onStill, onClose, o
   const { status, turns, asking, card } = talk;
   const t = (key: TranslationKey) => translate(language, key);
   const ready = status?.state === "ready";
+  const notice = talkingNotice(language, voice.notice, status);
+  const credit = status?.voice?.state === "ready" ? status.voice.credit : "";
 
   useEffect(() => input.current?.focus(), []);
   useEffect(() => {
@@ -55,7 +58,7 @@ export function AssistantChat({ language, talk, mood, still, onStill, onClose, o
     if (!words.trim() || asking || !ready) return;
     setText("");
     follow.current = true;
-    void talk.ask(words);
+    void voice.typed(words);
   }
 
   function onKeyDown(event: React.KeyboardEvent) {
@@ -79,9 +82,12 @@ export function AssistantChat({ language, talk, mood, still, onStill, onClose, o
         <AiChan size={48} mood={mood} outfit={outfit} />
         <strong>{t("aiName")}</strong>
         <span className="assistant-bar-actions" data-nodrag>
-          <button type="button" aria-pressed={still} onClick={() => onStill(!still)}>{t(still ? "aiRoam" : "aiStill")}</button>
-          <button type="button" disabled={!turns.length} onClick={() => { talk.restart(); input.current?.focus(); }}>{t("aiNew")}</button>
-          <button type="button" onClick={onClose}>{t("close")}</button>
+          <button type="button" className="assistant-icon" aria-label={t("aiMicrophone")} aria-pressed={voice.on} title={t(voice.on ? "aiMicrophoneClose" : "aiMicrophoneOpen")}
+            onClick={voice.pressMicrophone}><MicrophoneIcon size={18} /></button>
+          <button type="button" className="assistant-icon" aria-label={t("aiVoice")} aria-pressed={voice.speaks} title={t(voice.speaks ? "aiMute" : "aiUnmute")}
+            onClick={voice.pressVoice}><SpeakerIcon size={18} on={voice.speaks} /></button>
+          <button type="button" disabled={!turns.length} onClick={() => { voice.quiet(); talk.restart(); input.current?.focus(); }}>{t("aiNew")}</button>
+          <button type="button" className="assistant-close" aria-label={t("close")} title={t("close")} onClick={onClose}>×</button>
         </span>
       </div>
       <div className="assistant-turns" ref={list} aria-live="polite" onScroll={(event) => {
@@ -96,6 +102,13 @@ export function AssistantChat({ language, talk, mood, still, onStill, onClose, o
         ) : null}
         {turns.map((turn, index) => <TurnView key={index} language={language} turn={turn} onButton={onButton} />)}
       </div>
+      {voice.on ? <p className="assistant-microphone" role="status"><MicrophoneIcon />{t(talkingState(voice))}</p> : null}
+      {notice ? (
+        <div className="settings-notice warn assistant-notice" role="alert">
+          <span>{notice.text}</span>
+          {notice.settings ? <button type="button" onClick={() => onButton("voice")}>{t("settings")}</button> : null}
+        </div>
+      ) : null}
       {status && !ready ? (
         <div className="settings-notice warn assistant-notice" role="status">
           <span>{assistantProblem(language, status)}</span>
@@ -105,9 +118,9 @@ export function AssistantChat({ language, talk, mood, still, onStill, onClose, o
       <textarea ref={input} rows={2} maxLength={1000} value={text} placeholder={t("aiPlaceholder")} aria-label={t("aiPlaceholder")}
         onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
       <div className="assistant-send">
-        <span className="hint inline">{t("aiCareful")}</span>
-        {asking
-          ? <button type="button" onClick={talk.stop}>{t("aiStop")}</button>
+        <span className="hint inline">{t("aiCareful")}{credit ? <span className="assistant-credit">{t("aiVoice")}: {credit}</span> : null}</span>
+        {asking || (voice.reading && !text.trim())
+          ? <button type="button" onClick={() => { voice.quiet(); if (asking) talk.stop(); }}>{t("aiStop")}</button>
           : <button type="button" className="primary-action" disabled={!ready || !text.trim()} onClick={() => send(text)}>{t("aiSend")}</button>}
       </div>
     </div>

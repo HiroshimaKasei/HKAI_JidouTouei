@@ -24,6 +24,8 @@ vi.mock("../api", () => ({
   frameUrl: () => "/frame",
   getSettings: vi.fn(),
   getAssistantSetup: vi.fn().mockRejectedValue(new Error("not needed")),
+  downloadVoice: vi.fn(),
+  speakAssistant: vi.fn(),
   getGoogleStatus: vi.fn(),
   startGoogleSignIn: vi.fn(),
   cancelGoogleSignIn: vi.fn(),
@@ -53,7 +55,7 @@ function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
     settings: {
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: "both", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, drawing_scale: 10, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
+      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", assistant_voice: true, assistant_speaker: "zundamon", assistant_ears: "large-v3-turbo", assistant_volume: 100, mcp_enabled: false, mcp_operate: false, drawing_scale: 10, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
     folders: {
       drawings: { configured: true, ok: true, code: "" }, export: { configured: false, ok: false, code: "" },
@@ -146,7 +148,7 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "G:\\Shared drives\\Results", export_result_pdf: true, export_archive: false,
       drawing_selection: "folder", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, drawing_scale: 10, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
+      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", assistant_voice: true, assistant_speaker: "zundamon", assistant_ears: "large-v3-turbo", assistant_volume: 100, mcp_enabled: false, mcp_operate: false, drawing_scale: 10, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
     expect(screen.getByText("Settings saved")).toBeInTheDocument();

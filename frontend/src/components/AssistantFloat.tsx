@@ -1,15 +1,18 @@
 // AI-chan on the page: she floats in free places, sleeps, plays an animation now and then, and opens her window when she is
-// pressed. After HKAI_AIKENSA (AssistantFloat.tsx there), without the voice.
+// pressed. After HKAI_AIKENSA (AssistantFloat.tsx there). Talking with her goes on when her window is closed.
 // [data-keep-clear] = the camera picture and the drawing: she never covers them and never flies over them.
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import type { AssistantTalk } from "../hooks/useAssistant";
+import { useTalking } from "../hooks/useTalking";
+import { talkingState } from "../assistantText";
 import { translate, type Language } from "../i18n";
 import { AssistantChat } from "./AssistantChat";
 import { AiChan, type Mood } from "./aichan/AiChan";
 import { type Action, ACTIONS } from "./aichan/actions";
 import { pickAction } from "./aichan/calendar";
 import { changeOutfit, getLook, outfitDue, setLook, useLook } from "./aichan/look";
+import { MicrophoneIcon } from "./VoiceIcons";
 
 type Point = { x: number; y: number };
 type Box = Point & { w: number; h: number };
@@ -21,6 +24,8 @@ type Props = {
   open: boolean;
   onOpen: (open: boolean) => void;
   onButton: (page: string) => void;
+  // The microphone was opened or closed.
+  onMicrophone: (open: boolean) => void;
 };
 
 const SIZE = 92;
@@ -35,7 +40,7 @@ const ALONE_MS = 3 * 60 * 1000; // nobody touched the PC this long: she eats, on
 const ACT_MS = { min: 25000, max: 70000 }; // between two animations
 const ROOM = 70; // px around her free of the pictures before she plays an animation
 const WINDOW_MIN = { w: 320, h: 360 };
-const KEY = { window: "hkai-aichan-window", still: "hkai-aichan-still", place: "hkai-aichan-place" };
+const KEY = { window: "hkai-aichan-window", place: "hkai-aichan-place" };
 const byId = (id: string) => ACTIONS.find((action) => action.id === id) as Action;
 const WAKE = byId("wake");
 const CHANGE = byId("change");
@@ -158,21 +163,35 @@ function useEye() {
   return eye;
 }
 
-export function AssistantFloat({ language, talk, quiet, open, onOpen, onButton }: Props) {
-  const [still, setStill] = useState(() => load(KEY.still, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false));
+export function AssistantFloat({ language, talk, quiet, open, onOpen, onButton, onMicrophone }: Props) {
+  const [still] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false); // a setting of Windows
+  const voice = useTalking(language, talk, () => onOpen(true));
   const last = talk.turns[talk.turns.length - 1];
-  const mood: Mood = quiet ? "wait" : talk.status?.state !== "ready" ? "sleep" : !talk.asking ? "idle" : last?.text ? "talk" : "think";
+  // While she reads aloud, her mouth opens only with the sound.
+  const mood: Mood = quiet ? "wait" : talk.status?.state !== "ready" ? "sleep" : voice.sounding ? "talk"
+    : voice.answerable ? "listen" : talk.asking ? (last?.text && !voice.reading ? "talk" : "think") : voice.phase === "question" ? "listen" : "idle";
+
+  useEffect(() => onMicrophone(voice.on), [voice.on]);
+  useEffect(() => () => onMicrophone(false), []);
+
   return open ? (
     <ChatWindow>
       {(onDrag) => (
-        <AssistantChat language={language} talk={talk} mood={mood} still={still} onDrag={onDrag} onButton={onButton} onClose={() => onOpen(false)}
-          onStill={(value) => { setStill(value); save(KEY.still, value); }} />
+        <AssistantChat language={language} talk={talk} voice={voice} mood={mood} onDrag={onDrag} onButton={onButton}
+          onClose={() => { voice.forgetNotice(); onOpen(false); }} />
       )}
     </ChatWindow>
-  ) : <Roaming mood={mood} still={still || mood === "sleep"} label={translate(language, "aiOpen")} onClick={() => onOpen(true)} />;
+  ) : (
+    <Roaming mood={mood} still={still || mood === "sleep"} label={translate(language, "aiOpen")} onClick={() => onOpen(true)}>
+      {voice.on ? (
+        <button type="button" className="aichan-microphone" data-waits={voice.phase === "name" || undefined} aria-label={translate(language, "aiMicrophoneClose")}
+          title={`${translate(language, talkingState(voice))} / ${translate(language, "aiMicrophoneClose")}`} onClick={voice.pressMicrophone}><MicrophoneIcon size={18} /></button>
+      ) : null}
+    </Roaming>
+  );
 }
 
-function Roaming({ mood, still, label, onClick }: { mood: Mood; still: boolean; label: string; onClick: () => void }) {
+function Roaming({ mood, still, label, onClick, children }: { mood: Mood; still: boolean; label: string; onClick: () => void; children: React.ReactNode }) {
   const look = useLook();
   // Asleep (the start, or nobody at the PC): at home; else where she was.
   const [at, setAt] = useState<Point>(() => (getLook().phase === "awake" ? inside(load<Point>(KEY.place, home()), SIZE, HEIGHT) : home()));
@@ -360,6 +379,7 @@ function Roaming({ mood, still, label, onClick }: { mood: Mood; still: boolean; 
         onClick={() => { if (!dragged.current) onClick(); }}>
         <AiChan size={SIZE} mood={mood} eye={eye} outfit={look.outfit} action={act} phase={look.phase === "nap" ? "nap" : null} />
       </button>
+      {children}
     </div>
   );
 }

@@ -193,6 +193,7 @@ input[aria-invalid="true"] { border-color: var(--color-danger) !important; }
 .settings-label { display: block; margin-bottom: 6px; padding: 0; font-weight: 600; }
 .settings-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .settings-field .hint { margin-top: 6px; }
+.settings-range { flex: 0 1 260px; min-width: 0; padding: 0; accent-color: var(--color-primary); }
 .hint.inline { margin-top: 0; }
 .path-input { flex: 1 1 280px; min-width: 0; font-family: Consolas, "Cascadia Mono", "Noto Sans JP", monospace; }
 .path-text { padding: 2px 6px; border-radius: 4px; background: var(--color-surface-secondary); font: 13px Consolas, "Cascadia Mono", "Noto Sans JP", monospace; overflow-wrap: anywhere; }
@@ -381,11 +382,19 @@ input[aria-invalid="true"] { border-color: var(--color-danger) !important; }
 button.aichan-press, button.aichan-press:hover:not(:disabled) { min-height: 0; padding: 0; border: 0; background: none; }
 .assistant-button { padding-inline: 8px; }
 .assistant-button .aichan { margin: -6px 0; }
-.aichan-window { border: 1px solid var(--color-control-border); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-overlay); }
+.aichan-window { word-break: auto-phrase; border: 1px solid var(--color-control-border); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-overlay); }
 .assistant-chat { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 10px 12px 12px; }
-.aichan-bar { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border); }
+/* A narrow window puts the buttons below the name; the words stay whole. */
+.aichan-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-bottom: 6px; white-space: nowrap; border-bottom: 1px solid var(--color-border); }
 .assistant-bar-actions { display: flex; gap: 4px; margin-left: auto; }
 .assistant-bar-actions button { min-height: 32px; padding: 3px 8px; font-size: 13px; }
+.assistant-bar-actions .assistant-close { min-width: 32px; font-size: 18px; line-height: 1; }
+.assistant-bar-actions .assistant-icon { min-width: 34px; padding: 3px 7px; }
+.assistant-bar-actions .assistant-icon[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary-text); }
+.assistant-microphone { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--color-success); font-weight: 600; }
+.assistant-credit { display: block; }
+/* The microphone is open: on her button in the header, and beside her. */
+.microphone-mark { display: inline-flex; margin-left: 4px; color: var(--color-success); }
 .assistant-turns { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; line-height: 1.6; }
 .assistant-turns p { margin: 0; }
 .assistant-turns > button { justify-content: flex-start; text-align: left; }

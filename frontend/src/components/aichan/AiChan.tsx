@@ -12,7 +12,7 @@ import type { Outfit } from "./outfits";
 import { OUTFITS } from "./outfits";
 import { Cape, DRESS_PATH, DressExtras, FaceShape, FxLayer, HatShape, ItemShape, Okonomiyaki, PatternDef, Scarf, star } from "./parts";
 
-/** listen = not used here (HKAI_AIKENSA has a talking mode); think / talk = while she answers; wait = SAM works; sleep = she
+/** listen = the microphone is open and she needs no name now; think / talk = while she answers; wait = SAM works; sleep = she
  * cannot answer now. */
 export type Mood = "idle" | "listen" | "think" | "talk" | "wait" | "sleep";
 

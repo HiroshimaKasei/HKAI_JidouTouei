@@ -45,6 +45,7 @@ import { AssistantQuestion } from "./components/AssistantQuestion";
 import { AiChan } from "./components/aichan/AiChan";
 import { useLook } from "./components/aichan/look";
 import { GpuMemory } from "./components/GpuMemory";
+import { MicrophoneIcon } from "./components/VoiceIcons";
 import { useAssistant } from "./hooks/useAssistant";
 import { useTheme } from "./theme";
 import type { CameraStatus, PromptPoint, SampleData, SampleStyle, Sizing } from "./types/models";
@@ -132,6 +133,7 @@ export function App() {
   const [daily, setDaily] = useState<DailyStatus | null>(null);
   const [dailyBusy, setDailyBusy] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [microphoneOpen, setMicrophoneOpen] = useState(false); // told by AssistantFloat, for the mark on her button
   const look = useLook();
   const [drawingPickerOpen, setDrawingPickerOpen] = useState(false);
 
@@ -790,28 +792,27 @@ export function App() {
     setStatusText("Segmentation restarted on frozen image");
   }
 
-  async function onAcceptMask() {
-    if (!captureId) {
-      return;
-    }
+  // Also told in words, for the assistant.
+  async function onAcceptMask(): Promise<string> {
+    if (!captureId) return "there is no picture";
     if (isPredicting) {
       setStatusText("Wait for inference to finish");
-      return;
+      return "the outline is still being worked out";
     }
     if (!hasLatestPrediction) {
       setStatusText("Wait for a successful latest prediction");
-      return;
+      return "there is no finished outline";
     }
     if (!candidateMasks[selectedCandidateIndex]) {
       setStatusText("No mask candidate selected");
-      return;
+      return "no outline is chosen";
     }
 
     const epoch = captureEpochRef.current;
     const predictionToken = predictTokenRef.current;
     try {
       const resp = await acceptMask(captureId, latestAcceptedRequestIdRef.current, selectedCandidateIndex);
-      if (epoch !== captureEpochRef.current || predictionToken !== predictTokenRef.current) return;
+      if (epoch !== captureEpochRef.current || predictionToken !== predictTokenRef.current) return "the outline has changed meanwhile";
       const replacementId = replaceSampleId;
       const currentSamples = samplesRef.current;
       const replacementTarget = replacementId ? currentSamples.find((s) => s.sampleId === replacementId) : undefined;
@@ -859,7 +860,7 @@ export function App() {
         const ok = window.confirm(language === "ja" ? `サンプル ${replacementTarget.sampleId} のマスクを現在の結果で置き換えますか？` : `Replace sample ${replacementTarget.sampleId} mask with current segmentation?`);
         if (!ok) {
           setStatusText("Replace cancelled");
-          return;
+          return "cancelled on the screen";
         }
         editProject(currentSamples.map((s) => (s.sampleId === replacementTarget.sampleId ? sample : s)));
         setReplaceSampleId(null);
@@ -874,9 +875,11 @@ export function App() {
       setSelectedSampleId(sample.sampleId);
       setStatusText(`Accepted mask as Sample ${sample.sampleId}`);
       onRedoSegmentation();
+      return "";
     } catch (err) {
-      if (epoch !== captureEpochRef.current) return;
-      setStatusText(`Accept error: ${(err as Error).message}`);
+      const problem = (err as Error).message || "failed";
+      if (epoch === captureEpochRef.current) setStatusText(`Accept error: ${problem}`);
+      return problem;
     }
   }
 
@@ -1120,14 +1123,18 @@ export function App() {
     ? translateStatus(language, statusText) : "";
 
   // -- AI-chan: she only asks; after はい the page does it the same way as the buttons --
+  const outlineWaits = hasSegCandidates && hasLatestPrediction && !isPredicting;
+  // Names the outline a person sees now; empty when it cannot be seen.
+  const outlineId = outlineWaits && page === "inspection" ? `${captureId}/${latestAcceptedRequestIdRef.current}/${selectedCandidateIndex}` : "";
   const assistant = useAssistant(language, () => ({
     language, drawing: pdfSource ? drawingRef.current.name : "", project_id: pdfSource ? projectIdRef.current : "", page: selectedPage,
-    unsaved_changes: isDirty, captured: Boolean(captureId), outline_waits_for_a_person: hasSegCandidates && hasLatestPrediction,
+    unsaved_changes: isDirty, captured: Boolean(captureId), outline_waits_for_a_person: outlineWaits, outline_id: outlineId,
     message: translateStatus(language, statusText).slice(0, 500),
     samples: samples.map((s) => ({ id: s.sampleId, page: s.pageNumber, shown: s.transform.visible, selected: s.sampleId === selectedSampleId,
       x: s.transform.tx, y: s.transform.ty, rotation_degrees: s.transform.rotationDeg, mirrored: s.transform.mirrored })),
   }), {
     capture: async () => (openPage("inspection") ? onCapture() : "cancelled on the screen"),
+    accept_outline: async (args) => (args.outline === outlineId ? onAcceptMask() : "there is another outline on the screen now"),
     save: onSaveProject,
     open_drawing: async (args) => (openPage("inspection") && (await onOpenDrawing(args.drawing as DrawingEntry)) ? "" : "cancelled on the screen"),
     open_project: async (args) => (openPage("inspection") && (await onLoadProject(String(args.project_id))) ? "" : "cancelled on the screen"),
@@ -1137,7 +1144,8 @@ export function App() {
   const dailyMark = dailyState(daily);
 
   function onAssistantButton(name: string) {
-    if (name === "settings") openSettings(assistant.status?.state === "error" ? "assistant" : settingsTab);
+    if (name === "voice") openSettings("assistant");
+    else if (name === "settings") openSettings(assistant.status?.state === "error" ? "assistant" : settingsTab);
     else if (name === "daily_check") openPage("daily");
     else if (name === "drawings" && folderPickEnabled && openPage("inspection")) setDrawingPickerOpen(true);
     else if (name === "projects" && openPage("inspection")) setProjectPickerOpen(true);
@@ -1178,8 +1186,9 @@ export function App() {
         <div className="workspace-actions">
           {page === "inspection" ? <button onClick={resetLayout}>{t("resetLayout")}</button> : null}
           {assistantOn ? (
-            <button className="assistant-button" aria-label={t("aiName")} title={t("aiOpen")} aria-expanded={assistantOpen} onClick={() => setAssistantOpen((open) => !open)}>
+            <button className="assistant-button" aria-label={microphoneOpen ? `${t("aiName")} (${t("aiMicrophoneIsOpen")})` : t("aiName")} title={t(microphoneOpen ? "aiMicrophoneIsOpen" : "aiOpen")} aria-expanded={assistantOpen} onClick={() => setAssistantOpen((open) => !open)}>
               <AiChan size={26} outfit={look.outfit} still />
+              {microphoneOpen ? <span className="microphone-mark"><MicrophoneIcon /></span> : null}
             </button>
           ) : null}
           {compactLayout && page === "inspection" ? <button ref={inspectorToggleRef} className="inspector-toggle" aria-expanded={inspectorOpen} aria-controls="inspector-drawer" onClick={() => setInspectorOpen((open) => !open)}>{t(inspectorOpen ? "hideInspector" : "showInspector")}</button> : null}
@@ -1288,7 +1297,7 @@ export function App() {
           <GpuMemory language={language} graphics={assistant.status?.graphics ?? null} />
         </span>
       </footer>
-      {assistantOn ? <AssistantFloat language={language} talk={assistant} quiet={isPredicting || dailyBusy} open={assistantOpen} onOpen={setAssistantOpen} onButton={onAssistantButton} /> : null}
+      {assistantOn ? <AssistantFloat language={language} talk={assistant} quiet={isPredicting || dailyBusy} open={assistantOpen} onOpen={setAssistantOpen} onButton={onAssistantButton} onMicrophone={setMicrophoneOpen} /> : null}
       {assistant.card ? <AssistantQuestion key={assistant.card.id} language={language} card={assistant.card} onAnswer={(yes) => void assistant.answer(assistant.card!, yes)} /> : null}
       {projectPickerOpen ? <ProjectPicker language={language} onClose={() => setProjectPickerOpen(false)} onLoad={onLoadProject} onLoadDrive={appSettings?.folders.google_export?.configured ? onLoadDriveProject : undefined} /> : null}
       {drawingPickerOpen ? <DrawingPicker language={language} onClose={() => setDrawingPickerOpen(false)} onOpen={onOpenDrawing} /> : null}

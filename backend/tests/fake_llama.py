@@ -24,7 +24,9 @@ RULES: list[tuple[str, tuple[list[str], list[tuple[str, dict[str, Any]]], float]
     ("画面をひらく", (["設定の画面です。"], [("show_button", {"page": "settings"})], 0)),
     ("撮影のやり方", ([], [("take_picture", {})], 0)),
     ("撮影して保存して", ([], [("take_picture", {}), ("save_project", {})], 0)),
+    ("撮影して確定して", ([], [("take_picture", {}), ("accept_outline", {})], 0)),
     ("撮影して", ([], [("take_picture", {})], 0)),
+    ("確定して", ([], [("accept_outline", {})], 0)),
     ("図面を開いて", ([], [("open_drawing", {"drawing": "828387"})], 0)),
     ("保存して", (["保存します:\n"], [], 0)),  # announces it, and does it when told to
     ("ながく", ([f"{a}{b}のはなし。\n" for a in "あいうえおかきくけこ" for b in "さしすせそたちつてとなにぬねの"], [], 0.05)),

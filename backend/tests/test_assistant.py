@@ -349,6 +349,59 @@ def test_without_an_answer_nothing_is_done(client, operating, monkeypatch):
     assert late == {"accepted": False}
 
 
+OUTLINE = {"captured": True, "outline_waits_for_a_person": True}
+
+
+def test_an_outline_is_accepted_only_by_a_person_who_sees_it(client, operating):
+    owner = Caller("あい-ちゃん", frozenset({"R", "O"}), own=True)
+    for values, words in (({}, "no outline waits"), (OUTLINE, "another page is open")):  # nothing there; not to be seen
+        screen(client, **values)
+        with pytest.raises(CommandError, match=words) as refused:
+            operating.run("accept_outline", {}, owner)
+        assert refused.value.code == "refused"
+    screen(client, **OUTLINE, outline_id="cap-1/2/0")
+    person = Person(client, True)
+    events = ask(client, "確定して")
+    assert {"type": "operated", "command": "accept_outline", "result": "done"} in events
+    assert (person.seen[0]["action"], person.seen[0]["args"]) == ("accept_outline", {"outline": "cap-1/2/0"})
+    assert "合っていますか" in person.seen[0]["text"]["ja"]
+
+
+def test_every_step_has_its_own_yes(client, operating):
+    screen(client, **OUTLINE, outline_id="cap-1/1/0")
+    person = Person(client, True, False)
+    events = ask(client, "撮影して確定して")
+    assert [card["action"] for card in person.seen] == ["capture", "accept_outline"], "the yes for the picture is none for its outline"
+    assert {"type": "operated", "command": "accept_outline", "result": "declined"} in events
+
+
+def test_a_yes_is_only_for_the_outline_that_was_asked_about(client, operating):
+    screen(client, **OUTLINE, outline_id="cap-1/1/0")
+    late = []
+
+    def somebody_clicks():
+        card = until(lambda: client_card(client))
+        screen(client, **OUTLINE, outline_id="cap-1/1/0")
+        assert client_card(client), "the same outline: the question stays"
+        screen(client, **OUTLINE, outline_id="cap-1/2/0")
+        late.append(client.post(f"/api/assistant/cards/{card['id']}/answer", json={"yes": True}).json())
+
+    thread = threading.Thread(target=somebody_clicks, daemon=True)
+    thread.start()
+    assert shown(ask(client, "確定して")).startswith("輪郭が変わったから、確定していないのだ。")
+    thread.join()
+    assert late == [{"accepted": False}] and logged()[-1]["result"] == "changed"
+
+
+def test_she_never_proposes_to_accept_an_outline_by_herself():
+    for words, wanted in (("撮影して", False), ("保存して", False), ("確定して", True), ("この輪郭でいいよ", True), ("マスクを確定", True),
+                          ("Accept it", True), ("The outline is fine", True), ("Capture a picture", False), ("確定していい？", False), ("確定って何？", False)):
+        assert (why_not("accept_outline", {}, words, words) is None) is wanted, words
+    for words, wanted in (("撮影して", True), ("写真を撮ってください", True), ("Take a picture", True), ("確定して", False), ("Accept it", False)):
+        assert (why_not("take_picture", {}, words, words) is None) is wanted, words
+    assert is_order("確定して") and is_order("Accept the outline") and not is_order("確定のやり方は？")
+
+
 def test_an_answer_that_only_claims_it_is_held_back(client, operating):
     noda, polite = "ごめんなのだ、まだ実行していないのだ。もう一度はっきり言ってほしいのだ。", "すみません、まだ実行していません。もう一度はっきり言ってください。"
     assert shown(ask(client, "したふりで保存して")) == shown(ask(client, "のだふりで保存して")) == noda
@@ -487,7 +540,8 @@ def test_wrong_inputs_and_unknown_commands_are_refused_and_logged(client, pc, ag
             pc.run(name, args, AGENT)
         assert refused.value.code == code
     assert [row["result"] for row in logged()] == ["bad_value", "bad_value", "unknown"]
-    assert not [name for name in COMMANDS if re.search("accept|delete|remove|setting(?!s$)|judge", name)]
+    assert not [name for name in COMMANDS if re.search("delete|remove|setting(?!s$)|judge", name)]
+    assert [(name, cmd.kind) for name, cmd in COMMANDS.items() if "accept" in name] == [("accept_outline", "O")], "never without a person"
 
 
 def test_the_texts_are_complete_in_both_languages():
@@ -509,7 +563,8 @@ def test_she_knows_what_this_machine_is_and_what_she_likes():
         assert not [fact for fact in facts if fact not in about]
         assert "人が画面を見て判断" in about or "decided by a person" in about
         assert not Known(texts.manual(language)).unknown({"ja": "2026年12月25日に稼働を始めたのだ。", "en": "It started on 25 December 2026."}[language])
-    assert "広島風お好み焼き" in texts.prompt("ja", False).system and "Hiroshima-style okonomiyaki" in texts.prompt("en", False).system
+    for language, likes in {"ja": ("広島風お好み焼き", "画面の中を飛び回ること", "検査のお手伝い"), "en": ("Hiroshima-style okonomiyaki", "flying around the screen", "helping with the inspection")}.items():
+        assert not [like for like in likes if like not in texts.prompt(language, False).system]
 
 
 def test_she_talks_in_the_chosen_style_and_starts_again_with_another_one(client, ready):
@@ -572,7 +627,7 @@ def test_agents_get_the_same_commands_over_mcp(client, pc, mcp_url):
     screen(client)
     person = Person(client, True)
     names, (done,) = talk(mcp_url, ("take_picture", {}))
-    assert "take_picture" in names and not done.is_error
+    assert {"take_picture", "accept_outline"} <= set(names) and not done.is_error
     assert (person.seen[0]["agent"], person.seen[0]["own"]) == ("claude-test", False)
     assert "take_picture" not in talk(f"{mcp_url}?access=read")[0]
 

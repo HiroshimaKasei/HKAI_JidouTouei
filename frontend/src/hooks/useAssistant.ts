@@ -67,7 +67,8 @@ export function useAssistant(language: Language, screen: () => AssistantScreen, 
     else if (event.type === "done") patch(() => ({ note: event.empty ? "empty" : event.held_back ? "heldBack" : "" }));
   }
 
-  async function ask(text: string) {
+  // `listener` hears the same events, to read the answer aloud.
+  async function ask(text: string, listener?: (event: AssistantEvent) => void) {
     const question = text.trim();
     if (!question || asking) return;
     setAsking(true);
@@ -75,7 +76,10 @@ export function useAssistant(language: Language, screen: () => AssistantScreen, 
     const control = (abort.current = new AbortController());
     try {
       if (reports) await reportScreen(latest.current.screen()).then(setStatus);
-      await askAssistant({ conversation: talk.current, question, language }, control.signal, onEvent);
+      await askAssistant({ conversation: talk.current, question, language }, control.signal, (event) => {
+        onEvent(event);
+        listener?.(event);
+      });
     } catch (err) {
       const code = (err as Error).message;
       patch(() => ({ note: control.signal.aborted ? "stopped" : code === "off" || code === "starting" || code === "busy" || code === "error" ? code : "failed" }));
@@ -108,6 +112,7 @@ export function useAssistant(language: Language, screen: () => AssistantScreen, 
       } catch (err) {
         problem = (err as Error).message || "failed";
       }
+      await new Promise((drawn) => window.setTimeout(drawn, 60)); // the page shows it first, then it is reported
       await reportScreen(latest.current.screen()).catch(() => undefined);
       await finishAssistantCard(card.id, !problem, problem);
     } catch {

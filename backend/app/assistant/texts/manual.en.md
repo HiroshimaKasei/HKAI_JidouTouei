@@ -71,4 +71,8 @@ Never change rotation, crop or calibration during an inspection: position and si
 # Assistant
 Ai-chan is an AI that runs only on this PC. No question and no picture is sent to the internet. It needs an NVIDIA graphics card.
 "Ai-chan" in Settings turns her on and off, downloads the AI model, and decides whether she may be asked to operate.
+What she may be asked to do: capture, accept the outline on the screen (the same as "Accept Mask"), open a drawing, open a saved inspection, save. Each time a question appears on the screen, and it is done only when a person answers "Yes". Before the "Yes" for an outline the person compares it with the part.
+Talking: press the microphone button at the top of her window to start a conversation, and simply go on talking. After a silence she waits until somebody says her name, "Ai-chan". Press it again to switch the microphone off. While a question is open, a spoken "Yes" or "No" answers it too.
+Mute: press the speaker button, and she is silent at once. Press it again, and she speaks again.
+Before the first use, download the voice files under "Ai-chan" in Settings. For hearing (Whisper), choose large-v3-turbo (exact) or small (light). What is said is not stored.
 On one PC together with Ai-chan of HKAI_AIKENSA the memory of the graphics card is too small: switch on only one of them.

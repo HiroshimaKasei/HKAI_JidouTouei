@@ -129,6 +129,7 @@ def isolated_assistant(tmp_path, monkeypatch, isolated_settings):
     monkeypatch.setattr(config, "LOG_DIR", tmp_path / "isolated-logs")
     assistant = Assistant(isolated_settings.get, NoCard())
     assistant.local.download._http = refuse
+    assistant.local.voice.server_class = refuse
     monkeypatch.setattr(app.state, "assistant", assistant)
     yield assistant
     assistant.close()

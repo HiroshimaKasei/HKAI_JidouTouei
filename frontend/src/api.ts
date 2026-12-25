@@ -416,6 +416,9 @@ export type DrawingSelection = "both" | "folder" | "upload";
 export type SamDevice = "auto" | "cpu" | "cuda";
 // How she talks in Japanese: like ずんだもん (〜のだ), or です・ます.
 export type AssistantStyle = "noda" | "polite";
+// Whose voice reads her answers aloud, and the Whisper model that listens.
+export type AssistantSpeaker = "zundamon" | "tsumugi";
+export type AssistantEars = "large-v3-turbo" | "small";
 
 export type SettingsValues = {
   drawings_dir: string;
@@ -430,6 +433,11 @@ export type SettingsValues = {
   assistant_enabled: boolean;
   assistant_operate: boolean;
   assistant_style: AssistantStyle;
+  assistant_voice: boolean;
+  assistant_speaker: AssistantSpeaker;
+  assistant_ears: AssistantEars;
+  // Percent, 25 to 250.
+  assistant_volume: number;
   mcp_enabled: boolean;
   mcp_operate: boolean;
   // How many times larger than the part the projection drawings are.
@@ -768,16 +776,25 @@ export type AssistantCard = {
   id: string; command: string; agent: string; own: boolean; text: { ja: string; en: string };
   action: string; args: Record<string, unknown>; left_s: number; total_s: number;
 };
+// "missing" = switched on, but not downloaded; "off" = switched off, or she herself is not ready.
+export type AssistantVoice = { state: "off" | "missing" | "starting" | "ready" | "error"; error: string; credit: string; on_cpu: boolean };
 export type AssistantStatus = {
   enabled: boolean; operate: boolean; style: AssistantStyle; mcp: boolean; state: "off" | "starting" | "ready" | "error"; error: string;
-  graphics: Graphics | null; card: AssistantCard | null; download: ModelDownload | null;
+  graphics: Graphics | null; card: AssistantCard | null; voice: AssistantVoice;
+  // One download at a time: the language model, or "voice:<model that listens>".
+  download: ModelDownload | null;
 };
 export type AssistantSetup = AssistantStatus & {
   model: string; license: string; problem: string; oldest_driver: string; installed: boolean; download_bytes: number; needs_gb: number;
+  voice_pack: {
+    problem: string; installed: boolean; speakers: { id: string; label: { ja: string; en: string }; credit: string }[];
+    // installed = with the voices; download_bytes = what is still missing, the voices included.
+    ears: { id: string; label: string; installed: boolean; download_bytes: number; gpu_gb: number }[];
+  };
 };
 export type AssistantScreen = {
   language: string; drawing: string; project_id: string; page: number; unsaved_changes: boolean; captured: boolean;
-  outline_waits_for_a_person: boolean; message: string;
+  outline_waits_for_a_person: boolean; outline_id: string; message: string;
   samples: { id: string; page: number; shown: boolean; selected: boolean; x: number; y: number; rotation_degrees: number; mirrored: boolean }[];
 };
 export type AssistantEvent =
@@ -802,6 +819,7 @@ async function assistantGet<T>(path: string): Promise<T> {
 export const getAssistantStatus = () => assistantGet<AssistantStatus>("status");
 export const getAssistantSetup = () => assistantGet<AssistantSetup>("setup");
 export const downloadAssistant = () => assistantPost<AssistantSetup>("download");
+export const downloadVoice = (ears: string) => assistantPost<AssistantSetup>("voice/download", { ears });
 export const cancelAssistantDownload = () => assistantPost<AssistantSetup>("download/cancel");
 export const retryAssistant = () => assistantPost<AssistantStatus>("retry");
 export const stopAssistant = () => assistantPost<unknown>("stop");
@@ -809,11 +827,15 @@ export const forgetAssistant = (conversation: string) => assistantPost<unknown>(
 export const answerAssistantCard = async (id: string, yes: boolean) => (await assistantPost<{ accepted: boolean }>(`cards/${id}/answer`, { yes })).accepted;
 export const finishAssistantCard = (id: string, ok: boolean, message: string) => assistantPost<unknown>(`cards/${id}/finish`, { ok, message: message.slice(0, 500) });
 
-// Sent every few seconds. It never takes the program over from a newer window, as a click would: then it only reads.
-export async function reportScreen(screen: AssistantScreen): Promise<AssistantStatus> {
+// What the page sends by itself, without a click. It never takes the program over from a newer window: that one answers 423.
+async function quietPost(path: string, type: string, body: BodyInit, signal?: AbortSignal): Promise<Response> {
   if (!operatorToken) await claimSession();
-  const init = asJson(screen);
-  const res = await fetch(apiUrl("/api/assistant/screen"), { ...init, headers: { "Content-Type": "application/json", [OPERATOR_TOKEN_HEADER]: operatorToken } });
+  return fetch(apiUrl(`/api/assistant/${path}`), { method: "POST", headers: { "Content-Type": type, [OPERATOR_TOKEN_HEADER]: operatorToken }, body, signal });
+}
+
+// Sent every few seconds; in an older window it only reads.
+export async function reportScreen(screen: AssistantScreen): Promise<AssistantStatus> {
+  const res = await quietPost("screen", "application/json", JSON.stringify(screen));
   if (res.status === 423) return getAssistantStatus();
   if (!res.ok) throw await apiError(res);
   return res.json();
@@ -833,4 +855,22 @@ export async function askAssistant(body: { conversation: string; question: strin
     rest = lines.pop() ?? "";
     for (const line of lines) if (line) onEvent(JSON.parse(line) as AssistantEvent);
   }
+}
+
+// -- her voice --
+// name: `text` only when her name was said. question: always. answer: only `yes`, null = neither yes nor no.
+export type Heard = { called: boolean; text: string; yes: boolean | null };
+
+/** What was said; `sound` = 16 kHz, 16 bit, mono. */
+export async function listenAssistant(sound: ArrayBuffer, language: string, expect: "name" | "question" | "answer"): Promise<Heard> {
+  const res = await quietPost(`listen?language=${language}&expect=${expect}`, "application/octet-stream", sound);
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+/** Her voice as a WAV. */
+export async function speakAssistant(text: string, language: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const res = await quietPost("speak", "application/json", JSON.stringify({ text, language }), signal);
+  if (!res.ok) throw await apiError(res);
+  return res.arrayBuffer();
 }

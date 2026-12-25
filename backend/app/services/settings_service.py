@@ -17,6 +17,9 @@ DRAWING_SELECTION_MODES = ("both", "folder", "upload")
 DRAWING_SOURCES = ("local", "google")
 SAM_DEVICES = ("auto", "cpu", "cuda")
 ASSISTANT_STYLES = ("noda", "polite")
+ASSISTANT_SPEAKERS = ("zundamon", "tsumugi")
+ASSISTANT_EARS = ("large-v3-turbo", "small")  # sizes of Whisper
+CHOICES = {"assistant_style": ASSISTANT_STYLES, "assistant_speaker": ASSISTANT_SPEAKERS, "assistant_ears": ASSISTANT_EARS}
 
 
 def _env_sam_device() -> str:
@@ -50,6 +53,11 @@ class AppSettings:
     assistant_operate: bool = False
     # How she talks in Japanese: noda = like ずんだもん (〜のだ), polite = です・ます.
     assistant_style: str = "noda"
+    # Her voice, and the microphone in the chat. It works only with the files downloaded in Settings.
+    assistant_voice: bool = True
+    assistant_speaker: str = "zundamon"
+    assistant_ears: str = "large-v3-turbo"
+    assistant_volume: float = 100.0  # percent
     # The same commands for agents on this PC, at /mcp.
     mcp_enabled: bool = False
     mcp_operate: bool = False
@@ -76,7 +84,8 @@ class SettingsValidationError(ValueError):
 
 
 # Smallest and largest value; the size of the measured side bounds the tolerance too.
-NUMBER_LIMITS = {"drawing_scale": (0.01, 1000.0), "daily_size_mm": (0.5, 500.0), "daily_other_mm": (0.5, 500.0), "daily_tolerance_mm": (0.01, 10.0)}
+NUMBER_LIMITS = {"drawing_scale": (0.01, 1000.0), "daily_size_mm": (0.5, 500.0), "daily_other_mm": (0.5, 500.0), "daily_tolerance_mm": (0.01, 10.0),
+                 "assistant_volume": (25.0, 250.0)}
 
 
 def clean_area(value: Any) -> list[float]:
@@ -172,8 +181,9 @@ class SettingsService:
             values["sam_device"] = defaults.sam_device
         if values["drawing_source"] not in DRAWING_SOURCES:
             values["drawing_source"] = defaults.drawing_source
-        if values["assistant_style"] not in ASSISTANT_STYLES:
-            values["assistant_style"] = defaults.assistant_style
+        for name, choices in CHOICES.items():
+            if values[name] not in choices:
+                values[name] = getattr(defaults, name)
         for name, (low, high) in NUMBER_LIMITS.items():
             values[name] = float(values[name]) if low <= values[name] <= high else getattr(defaults, name)
         values["daily_area"] = clean_area(values["daily_area"])
@@ -223,8 +233,9 @@ class SettingsService:
                 errors.append({"field": "daily_area", "code": "invalid_choice"})
         if values["sam_device"] not in SAM_DEVICES:
             errors.append({"field": "sam_device", "code": "invalid_choice"})
-        if values["assistant_style"] not in ASSISTANT_STYLES:
-            errors.append({"field": "assistant_style", "code": "invalid_choice"})
+        for name, choices in CHOICES.items():
+            if values[name] not in choices:
+                errors.append({"field": name, "code": "invalid_choice"})
         if errors:
             raise SettingsValidationError(errors)
         return replace(current, **values)

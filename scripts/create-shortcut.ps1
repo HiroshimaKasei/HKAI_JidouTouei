@@ -55,7 +55,7 @@ namespace Hkai {
       var shell = (IShellLinkW)new ShellLink();
       shell.SetPath(target); shell.SetWorkingDirectory(folder); shell.SetIconLocation(icon, 0);
       shell.SetDescription(description);
-      shell.SetShowCmd(7); // minimised: the console is only the server
+      shell.SetShowCmd(7); // minimised: start.bat is gone after a moment
       ((IPersistFile)shell).Save(link, true);
       SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); // Explorer redraws the icon
     }

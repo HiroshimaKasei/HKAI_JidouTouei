@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Start AI自動投影: update from GitHub, server, program window. Called by bat\start.bat.
+  Start AI自動投影: update from GitHub, server, program window. Called by bat\start.bat, without a visible console by app.desktop.launch.
 
 .DESCRIPTION
   The window opens first and shows what is happening. Only one start runs at a time; a second double-click
@@ -17,6 +17,8 @@ param(
     [switch]$NoUpdate
 )
 . "$PSScriptRoot\_common.ps1"
+# Started from the icon nobody sees this console, so an unexpected error goes to the log and to the program window.
+trap { Write-Log 'WARN' "The start failed. $_ $($_.InvocationInfo.PositionMessage)"; Set-Status 'server' 'failed' 'failed' @{ code = 1 }; exit 1 }
 $url = "http://127.0.0.1:$Port"
 
 if (-not (Test-Path -LiteralPath $VenvPyW)) {

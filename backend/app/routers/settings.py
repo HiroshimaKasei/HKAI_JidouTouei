@@ -40,6 +40,10 @@ class SettingsUpdate(BaseModel):
     assistant_enabled: bool | None = None
     assistant_operate: bool | None = None
     assistant_style: str | None = None
+    assistant_voice: bool | None = None
+    assistant_speaker: str | None = None
+    assistant_ears: str | None = None
+    assistant_volume: float | None = None
     mcp_enabled: bool | None = None
     mcp_operate: bool | None = None
     drawing_scale: float | None = None
