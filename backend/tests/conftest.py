@@ -52,6 +52,20 @@ def isolated_google(tmp_path, monkeypatch, isolated_settings):
 
 
 @pytest.fixture(autouse=True)
+def isolated_model_downloads(monkeypatch):
+    """Never let a test download a real model."""
+    import app.state
+    from app.services.model_download import ModelDownloads
+
+    def refuse():
+        raise AssertionError("unexpected model download")
+
+    downloads = ModelDownloads(http=refuse, waits=())
+    monkeypatch.setattr(app.state, "model_downloads", downloads)
+    return downloads
+
+
+@pytest.fixture(autouse=True)
 def isolated_calibration(tmp_path, monkeypatch):
     """Never let a test read or replace the workstation's real data/calibration."""
     import app.state

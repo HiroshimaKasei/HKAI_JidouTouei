@@ -17,7 +17,6 @@ import {
   type FolderState,
   type GoogleStatus,
   type SamDevice,
-  type SamModelInfo,
   type SettingsInfo,
   type SettingsValues,
   type UploadStatus,
@@ -28,6 +27,7 @@ import { useModalDialog } from "../hooks/useModalDialog";
 import { translate, type Language, type TranslationKey } from "../i18n";
 import { CalibrationDialog } from "./CalibrationDialog";
 import { DriveFolderField } from "./DriveFolderField";
+import { SamModelList } from "./SamModelList";
 import { GoogleConnection } from "./GoogleConnection";
 
 type Props = {
@@ -51,12 +51,6 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
   cuda_unavailable: "errCudaUnavailable",
 };
 
-const MODEL_STATUS_KEYS: Record<SamModelInfo["status"], TranslationKey> = {
-  ready: "modelReady",
-  missing_checkpoint: "modelMissingCheckpoint",
-  missing_package: "modelMissingPackage",
-  unsupported: "modelUnsupported",
-};
 
 // Codes written by scripts/update.ps1.
 const UPDATE_KEYS: Record<string, TranslationKey> = {
@@ -239,12 +233,6 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
     );
   }
 
-  function modelDetail(model: SamModelInfo): string {
-    if (model.status === "missing_checkpoint") return `${t("modelPlaceFile")}: ${model.checkpoint}`;
-    if (model.status === "missing_package") return `${t("modelNeedsPackage")}: ${model.package} / ${model.checkpoint}`;
-    if (model.status === "unsupported") return t("sam3Requirements");
-    return "";
-  }
 
   const selections: Array<[DrawingSelection, TranslationKey]> = [
     ["both", "selectionBoth"], ["folder", "selectionFolder"], ["upload", "selectionUpload"],
@@ -393,19 +381,8 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
               <fieldset className="settings-field">
                 <legend className="settings-label">{t("samModel")}</legend>
                 <p className="hint">{t("samModelHelp")}</p>
-                {info.sam.models.map((model) => {
-                  const current = info.settings.sam_model === model.id;
-                  return (
-                    <label className={model.status === "ready" || current ? "settings-choice model-choice" : "settings-choice model-choice unavailable"} key={model.id}>
-                      <input type="radio" name="sam-model" checked={form.sam_model === model.id} disabled={model.status !== "ready" && !current}
-                        onChange={() => update({ sam_model: model.id })} aria-label={model.label} />
-                      <span className="model-name">{model.label}</span>
-                      <span className="model-size">{model.params_m}M {t("parameters")}</span>
-                      <span className={model.status === "ready" ? "status-chip ok" : "status-chip"}>{t(MODEL_STATUS_KEYS[model.status])}</span>
-                      {modelDetail(model) ? <span className="model-detail">{modelDetail(model)}</span> : null}
-                    </label>
-                  );
-                })}
+                <SamModelList language={language} models={info.sam.models} download={info.sam.download} selected={form.sam_model} saved={info.settings.sam_model}
+                  onSelect={(id) => update({ sam_model: id })} onChange={(next) => setInfo((loaded) => (loaded ? { ...loaded, sam: { ...loaded.sam, ...next } } : loaded))} />
                 {fieldErrors.sam_model ? <p className="error-text" role="alert">{fieldErrors.sam_model}</p> : null}
                 <p className="hint">{t("modelsFolder")}: <code className="path-text">{info.storage.models_dir}</code></p>
               </fieldset>

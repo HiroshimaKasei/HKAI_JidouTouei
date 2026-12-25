@@ -26,7 +26,7 @@ async function claimSession(): Promise<void> {
     body: JSON.stringify({ client_id: operatorClientId }),
   });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   operatorToken = ((await res.json()) as { token: string }).token;
 }
@@ -85,7 +85,7 @@ export async function fetchFileAsFile(url: string, fallbackName: string): Promis
 export async function getHealth(): Promise<unknown> {
   const res = await fetch(apiUrl("/api/health/"));
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -93,7 +93,7 @@ export async function getHealth(): Promise<unknown> {
 export async function getCameraStatus(): Promise<CameraStatus> {
   const res = await fetch(apiUrl("/api/camera/status"));
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -108,7 +108,7 @@ export async function uploadTestImage(file: File): Promise<CameraStatus> {
   fd.append("file", file);
   const res = await operatorPost("/api/camera/test-image", { method: "POST", body: fd });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -116,7 +116,7 @@ export async function uploadTestImage(file: File): Promise<CameraStatus> {
 export async function clearTestImage(): Promise<CameraStatus> {
   const res = await operatorPost("/api/camera/test-image/clear", { method: "POST" });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -124,7 +124,7 @@ export async function clearTestImage(): Promise<CameraStatus> {
 export async function capture(): Promise<{ capture_id: string; width: number; height: number; mode: string; flattened?: boolean; capture_png_hex: string }> {
   const res = await operatorPost("/api/camera/capture", { method: "POST" });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -136,7 +136,7 @@ export async function prepareEmbedding(captureId: string): Promise<{ ok: boolean
     body: JSON.stringify({ capture_id: captureId }),
   });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -156,7 +156,7 @@ export async function predictMask(
     }),
   });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -196,7 +196,7 @@ export async function acceptMask(
     body: JSON.stringify({ capture_id: captureId, request_id: requestId, candidate_index: candidateIndex }),
   });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -214,7 +214,7 @@ export async function registerCaptureFile(file: File): Promise<{ capture_id: str
     body: fd,
   });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -323,7 +323,7 @@ export async function saveProject(
   }
   const res = await operatorPost("/api/project/save", { method: "POST", body: fd });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json() as Promise<ProjectSaveResult>;
 }
@@ -333,7 +333,7 @@ export async function importProject(file: File): Promise<{ project_id: string }>
   fd.append("archive", file);
   const res = await operatorPost("/api/project/import", { method: "POST", body: fd });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -341,7 +341,7 @@ export async function importProject(file: File): Promise<{ project_id: string }>
 export async function listProjects(): Promise<string[]> {
   const res = await fetch(apiUrl("/api/project/list"));
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   const body = (await res.json()) as { projects: string[] };
   return body.projects;
@@ -371,7 +371,7 @@ export async function loadProject(projectId: string): Promise<{
 }> {
   const res = await fetch(apiUrl(`/api/project/load/${projectId}`));
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await apiError(res);
   }
   return res.json();
 }
@@ -437,12 +437,18 @@ export type SamModelInfo = {
   package: string;
   params_m: number;
   status: "ready" | "missing_package" | "missing_checkpoint" | "unsupported";
+  size: number;
+  // Bytes already there from an interrupted download.
+  partial: number;
 };
+
+export type ModelDownload = { model: string; state: "running" | "checking" | "done" | "failed" | "canceled"; received: number; total: number; code: string };
+export type SamModels = { models: SamModelInfo[]; download: ModelDownload | null };
 
 export type SettingsInfo = {
   settings: SettingsValues;
   folders: { drawings: FolderState; export: FolderState; google_drawings: FolderState; google_export: FolderState };
-  sam: { models: SamModelInfo[]; cuda_available: boolean; active_device: string; error: string };
+  sam: SamModels & { cuda_available: boolean; active_device: string; error: string };
   storage: { projects_dir: string; models_dir: string };
   // `update` is what the last start found on GitHub; null when it did not look.
   program: { version: string; update: { state: string; code: string; args: Record<string, string> } | null };
@@ -467,6 +473,18 @@ export async function getSettings(): Promise<SettingsInfo> {
   }
   return res.json();
 }
+
+async function samModels(path = ""): Promise<SamModels> {
+  const res = path ? await operatorPost(`/api/settings/sam-models${path}`, { method: "POST" }) : await fetch(apiUrl("/api/settings/sam-models"));
+  if (!res.ok) {
+    throw await apiError(res);
+  }
+  return res.json();
+}
+
+export const getSamModels = () => samModels();
+export const downloadSamModel = (id: string) => samModels(`/${encodeURIComponent(id)}/download`);
+export const cancelSamModelDownload = () => samModels("/download/cancel");
 
 export async function saveSettings(values: SettingsValues): Promise<SettingsInfo> {
   const res = await operatorPost("/api/settings", {

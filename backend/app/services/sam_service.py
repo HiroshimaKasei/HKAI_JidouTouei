@@ -156,7 +156,7 @@ class SamService:
             raise RuntimeError(self._startup_error)
         if not checkpoint.exists():
             self._runtime_state = "error"
-            self._startup_error = f"SAM checkpoint not found at models/{spec.checkpoint}"
+            self._startup_error = f"SAM checkpoint not found at models/{spec.checkpoint}. Download it in Settings."
             raise FileNotFoundError(
                 self._startup_error
             )
@@ -205,6 +205,13 @@ class SamService:
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
             return True
+
+    def checkpoint_arrived(self, model_id: str) -> None:
+        """The missing file is there now: the next capture loads it, so the old error is out of date."""
+        with self._lock:
+            if self._model_spec.id == model_id and self._available and not self._model_loaded:
+                self._startup_error = ""
+                self._runtime_state = "idle"
 
     def _touch_state(self, capture_id: str) -> CaptureSamState:
         state = self._states.pop(capture_id)

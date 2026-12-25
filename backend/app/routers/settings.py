@@ -98,6 +98,7 @@ def _describe() -> dict[str, Any]:
         },
         "sam": {
             "models": describe_models(),
+            "download": app_state.model_downloads.status(),
             "cuda_available": bool(torch.cuda.is_available()),
             "active_device": sam_status.get("active_device", "cpu"),
             "error": sam_status.get("error", ""),
@@ -157,6 +158,33 @@ def update_settings(
     payload = _describe()
     payload["sam_changed"] = sam_changed
     return payload
+
+
+def _models() -> dict[str, Any]:
+    return {"models": describe_models(), "download": app_state.model_downloads.status()}
+
+
+@router.get("/sam-models")
+def sam_models() -> dict[str, Any]:
+    """The models and the progress of a download."""
+    return _models()
+
+
+@router.post("/sam-models/{model_id}/download")
+def download_sam_model(model_id: str, _token: str = Depends(require_operator_lock)) -> dict[str, Any]:
+    spec = get_model_spec(model_id)
+    status = model_status(spec) if spec else ""
+    if status not in ("ready", "missing_checkpoint"):
+        raise HTTPException(status_code=400, detail="This model cannot be downloaded")
+    if status == "missing_checkpoint" and not app_state.model_downloads.start(spec):
+        raise HTTPException(status_code=409, detail="Another model is being downloaded")
+    return _models()
+
+
+@router.post("/sam-models/download/cancel")
+def cancel_sam_model_download(_token: str = Depends(require_operator_lock)) -> dict[str, Any]:
+    app_state.model_downloads.cancel()
+    return _models()
 
 
 @router.get("/folders")

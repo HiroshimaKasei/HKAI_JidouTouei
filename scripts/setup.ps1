@@ -131,8 +131,8 @@ try {
 
 Write-Host ''
 Write-Host "準備ができました。デスクトップの「$AppName」から起動してください。 / Ready: start it with the Desktop icon." -ForegroundColor Green
-if (-not (Test-Path (Join-Path $Root 'models\*.pt*'))) {
-    Write-Host '輪郭の切り出しには、models フォルダーに sam_vit_b_01ec64.pth が必要です。 / Outlines need models\sam_vit_b_01ec64.pth.' -ForegroundColor Yellow
+if (-not (Get-ChildItem (Join-Path $Root 'models\*') -Include *.pt, *.pth -ErrorAction SilentlyContinue)) {
+    Write-Host '輪郭の切り出しにはモデルが必要です。起動したら「設定」の「輪郭の切り出し（SAM）」で SAM ViT-B をダウンロードしてください。 / Outlines need a model: download SAM ViT-B in Settings after the start.' -ForegroundColor Yellow
 }
 Write-Host '撮影には、カメラのドライバー（IC4 GenTL Driver for USB3Vision Devices）が必要です。 / Live capture needs the camera driver.'
 exit 0

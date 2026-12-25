@@ -88,7 +88,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <article class="card"><div class="diagram"><svg aria-hidden="true"><use href="#terminal"/></svg><code>bat\setup.bat</code></div><h3><span class="num">2</span>bat の中の setup</h3><p>インターネットにつなぎ、<b>bat</b> フォルダーの <b>setup</b> をダブルクリックします。数分待ちます。</p></article>
     <article class="card"><div class="diagram"><img src="assets/shortcut.png" alt="笑顔の青いカメラアイコン"><b>AI自動投影</b></div><h3><span class="num">3</span>完了を確認</h3><p>「SETUP OK」が目印です。デスクトップのアイコンは自動でできます。</p></article>
   </div>
-  <div class="note"><b>実機を使う前に、管理担当者へ</b><br>撮影にはカメラドライバーが必要です。輪郭抽出にはモデルが必要です。<br>配置先：<code>models\sam_vit_b_01ec64.pth</code><br>図面フォルダー、保存結果のコピー先、モデルの切り替えは「⑦ 設定」、カメラの選択と切り抜きは「⑧」、校正は「⑨」、Google ドライブは「⑩」で行います。</div>
+  <div class="note"><b>実機を使う前に、管理担当者へ</b><br>撮影にはカメラドライバーが必要です。輪郭抽出にはモデルが必要です。<br><b>モデルのダウンロード：</b>最初の起動のあと、「設定」の「輪郭の切り出し（SAM）」で SAM ViT-B の「ダウンロード」を押します（⑦の 2）。<br>図面フォルダー、保存結果のコピー先、モデルの切り替えは「⑦ 設定」、カメラの選択と切り抜きは「⑧」、校正は「⑨」、Google ドライブは「⑩」で行います。</div>
   <p class="tiny">途中で止まったとき：赤い文字を控えます。直してから、もう一度 setup を実行します。検査データと設定は消えません。前のバージョンが入っているPCでも、同じ setup を1回実行します。</p>
   <footer><span>初期設定 → 起動 → 輪郭抽出 → 配置 → 保存 → 再開・終了</span><span>1 / 10</span></footer>
 </section>
@@ -153,7 +153,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
     <figure class="card"><h3>最後は、どれも「読み込み」</h3><img class="shot tall" style="height:62mm" src="assets/load.png" alt="プロジェクト選択画面。上で「このPC」か「Google ドライブ」を選び、一覧から選んで右下の「読み込み」を押す。"><figcaption>名前の一部で検索できます。開く前に品番と日付を確認します。<br>「Google ドライブ」は、⑩の設定をすると表示されます。</figcaption></figure>
   </div>
   <div class="note ok"><b>終了の順番</b><div class="steps"><b>保存を確認</b> → <b>ウィンドウを閉じる</b></div>保存していない検査があるときは、確認の画面が出ます。「いいえ」で作業に戻ります。</div>
-  <p class="tiny">カメラが映らない：カメラ欄に出る理由を見ます。USBケーブルは、PC本体の USB 3 端子に直接差します。<br>輪郭抽出できない：画面のエラーを控え、担当者にモデルの配置を確認します。</p>
+  <p class="tiny">カメラが映らない：カメラ欄に出る理由を見ます。USBケーブルは、PC本体の USB 3 端子に直接差します。<br>輪郭抽出できない：「モデルがありません」と出たら、「設定」でモデルをダウンロードします（⑦の 2）。</p>
   <footer><span>次回もデスクトップの「AI自動投影」から。更新は自動なので、セットアップのやり直しは不要です。</span><span>6 / 10</span></footer>
 </section>
 
@@ -163,7 +163,7 @@ footer { border-top: 1px solid #c8d6dd; margin-top: 4mm; padding-top: 2mm; }
   <p class="lead">画面右上の「設定」を押します。最後に「設定を保存」を押すまで、変更は使われません。</p>
   <div class="grid">
     <figure class="card"><h3><span class="num">1</span>図面フォルダと、コピー先フォルダ</h3><img class="shot settings-shot" src="assets/settings-folders.png" alt="設定画面の図面と保存先の欄。図面の場所、図面フォルダ、図面の選び方、本体の保存先、Google ドライブの保存先、コピー先フォルダ、コピー・送信するファイル。"><figcaption>「参照」で選び、「使用できます」を確認して「設定を保存」を押します（画面は一部を省略）。<br>検査データは常にこのPCに保存されます。コピーは追加の控えです。</figcaption></figure>
-    <figure class="card"><h3><span class="num">2</span>輪郭の自動化と、モデル（SAM）</h3><img class="shot settings-shot" src="assets/settings-sam.png" alt="設定画面の輪郭の切り出し欄。自動で輪郭を取るチェック、モデルの一覧と「使用可」「モデルファイルが必要」などの状態、計算デバイス。"><figcaption>一番上のチェックで、輪郭を自動で取るかどうかを決めます。<br>モデルは「使用可」だけ選べます。変更後は、実際の部品で輪郭を確認してから使います。</figcaption></figure>
+    <figure class="card"><h3><span class="num">2</span>輪郭の自動化と、モデル（SAM）</h3><img class="shot settings-shot" src="assets/settings-sam.png" alt="設定画面の輪郭の切り出し欄。自動で輪郭を取るチェック、モデルの一覧。ダウンロード中のモデルには進み具合と「中止」、ほかのモデルには「ダウンロード」のボタン。"><figcaption>上のチェックで、輪郭を自動で取るかどうかを決めます。<br><b>モデルがないときは「ダウンロード」</b>。「使用可」になれば使えます。<br>モデルを変えたら、実際の部品で輪郭を確認します。</figcaption></figure>
   </div>
   <div class="note"><b>Google ドライブとの関係：</b> ドライブに直接つなぐ方法は「⑩ Google ドライブ」です。<br>パソコン版 Google ドライブの同期フォルダーを「図面フォルダ」「コピー先フォルダ」にすることもできますが、その場合、同期が終わったかどうかはアプリでは分かりません。</div>
   <footer><span>画面例のフォルダー名は例です。設定の一番下「このプログラム」で、バージョンの確認と、自動更新のオン・オフができます。</span><span>7 / 10</span></footer>

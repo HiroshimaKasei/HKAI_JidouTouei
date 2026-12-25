@@ -31,7 +31,11 @@ vi.mock("../api", () => ({
   getUploads: vi.fn(),
   retryUploads: vi.fn(),
   saveSettings: vi.fn(),
+  getSamModels: vi.fn(),
+  downloadSamModel: vi.fn(),
+  cancelSamModelDownload: vi.fn(),
   browseFolders: vi.fn(),
+  ApiError: class ApiError extends Error { status = 0; },
   SettingsValidationError: class SettingsValidationError extends Error {
     errors: Array<{ field: string; code: string }>;
     constructor(errors: Array<{ field: string; code: string }>) {
@@ -54,12 +58,12 @@ function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
     },
     sam: {
       models: [
-        { id: "sam_vit_b", family: "sam1", label: "SAM ViT-B", checkpoint: "sam_vit_b_01ec64.pth", package: "segment_anything", params_m: 91, status: "ready" },
-        { id: "sam_vit_h", family: "sam1", label: "SAM ViT-H", checkpoint: "sam_vit_h_4b8939.pth", package: "segment_anything", params_m: 636, status: "missing_checkpoint" },
-        { id: "sam2.1_hiera_tiny", family: "sam2", label: "SAM 2.1 Tiny", checkpoint: "sam2.1_hiera_tiny.pt", package: "sam2", params_m: 38.9, status: "missing_package" },
-        { id: "sam3", family: "sam3", label: "SAM 3", checkpoint: "", package: "sam3", params_m: 848, status: "unsupported" },
+        { id: "sam_vit_b", family: "sam1", label: "SAM ViT-B", checkpoint: "sam_vit_b_01ec64.pth", package: "segment_anything", params_m: 91, status: "ready", size: 375_042_383, partial: 0 },
+        { id: "sam_vit_h", family: "sam1", label: "SAM ViT-H", checkpoint: "sam_vit_h_4b8939.pth", package: "segment_anything", params_m: 636, status: "missing_checkpoint", size: 375_042_383, partial: 0 },
+        { id: "sam2.1_hiera_tiny", family: "sam2", label: "SAM 2.1 Tiny", checkpoint: "sam2.1_hiera_tiny.pt", package: "sam2", params_m: 38.9, status: "missing_package", size: 375_042_383, partial: 0 },
+        { id: "sam3", family: "sam3", label: "SAM 3", checkpoint: "", package: "sam3", params_m: 848, status: "unsupported", size: 375_042_383, partial: 0 },
       ],
-      cuda_available: false, active_device: "cpu", error: "",
+      download: null, cuda_available: false, active_device: "cpu", error: "",
     },
     storage: { projects_dir: "C:\\app\\data\\projects", models_dir: "C:\\app\\models" },
     program: { version: "ebb73fa (2026-12-25)", update: { state: "done", code: "up_to_date", args: {} } },
@@ -104,7 +108,7 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("C:\\app\\data\\projects")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "SAM ViT-B" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "SAM ViT-H" })).toBeDisabled();
-    expect(screen.getByText("File to place in the models folder: sam_vit_h_4b8939.pth")).toBeInTheDocument();
+    expect(screen.getByText("To place it in the models folder yourself: sam_vit_h_4b8939.pth")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "SAM 2.1 Tiny" })).toBeDisabled();
     expect(screen.getByRole("radio", { name: "SAM 3" })).toBeDisabled();
     expect(screen.getByText(/SAM 3 needs Python 3.12 or later, a CUDA GPU/)).toBeInTheDocument();

@@ -194,7 +194,11 @@ input[aria-invalid="true"] { border-color: var(--color-danger) !important; }
 .path-text { padding: 2px 6px; border-radius: 4px; background: var(--color-surface-secondary); font: 13px Consolas, "Cascadia Mono", "Noto Sans JP", monospace; overflow-wrap: anywhere; }
 .settings-choice { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 0; }
 .settings-choice input[type="checkbox"] { flex: none; width: 16px; height: 16px; min-height: 0; padding: 0; accent-color: var(--color-primary); }
-.model-choice { flex-wrap: wrap; margin-bottom: 4px; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: 6px; }
+.model-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-bottom: 4px; padding: 4px 10px; border: 1px solid var(--color-border); border-radius: 6px; }
+.model-choice .settings-choice { flex: 1 1 auto; flex-wrap: wrap; }
+.model-download { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex-basis: 100%; padding: 0 0 6px 24px; font-size: 13px; }
+.model-download progress { flex: 1 1 160px; height: 10px; accent-color: var(--color-primary); }
+.model-download .model-detail { padding-left: 0; }
 .model-choice.unavailable { color: var(--color-text-secondary); }
 .model-name { min-width: 8.5em; font-weight: 600; }
 .model-size { min-width: 9em; color: var(--color-text-secondary); font-size: 12px; }

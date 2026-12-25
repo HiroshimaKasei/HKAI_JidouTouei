@@ -582,6 +582,15 @@ export function App() {
     setStatusText("Settings saved");
   }
 
+  function onSettingsClosed() {
+    setSettingsOpen(false);
+    // A model may have been downloaded, which ends the error of the missing one.
+    void getHealth().then((health) => {
+      applySamHealth(health);
+      if (!(health as { sam?: { error?: string } }).sam?.error) setStatusText((current) => (current.includes("SAM checkpoint not found") ? "Ready" : current));
+    }).catch(() => undefined);
+  }
+
   function onCalibrationClosed() {
     // The live preview may now be flattened and cropped, or not any more.
     void getCameraStatus().then(setCameraStatus).catch(() => undefined);
@@ -1140,7 +1149,7 @@ export function App() {
       </footer>
       {projectPickerOpen ? <ProjectPicker language={language} onClose={() => setProjectPickerOpen(false)} onLoad={onLoadProject} onLoadDrive={appSettings?.folders.google_export?.configured ? onLoadDriveProject : undefined} /> : null}
       {drawingPickerOpen ? <DrawingPicker language={language} onClose={() => setDrawingPickerOpen(false)} onOpen={onOpenDrawing} /> : null}
-      {settingsOpen ? <SettingsDialog language={language} hasActiveSegmentation={hasActiveSegmentation} hasSamples={samples.length > 0} onClose={() => setSettingsOpen(false)} onSaved={onSettingsSaved} onCalibrationClosed={onCalibrationClosed} /> : null}
+      {settingsOpen ? <SettingsDialog language={language} hasActiveSegmentation={hasActiveSegmentation} hasSamples={samples.length > 0} onClose={onSettingsClosed} onSaved={onSettingsSaved} onCalibrationClosed={onCalibrationClosed} /> : null}
     </div>
   );
 }

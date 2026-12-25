@@ -62,7 +62,12 @@ const messages = {
     errModelUnavailable: "このモデルはまだ使用できません", errCudaUnavailable: "このPCではGPU（CUDA）を使用できません",
     samSection: "輪郭の切り出し（SAM）", samModel: "使用するモデル", samModelHelp: "輪郭を切り出すAIモデルです。大きいモデルほど時間とメモリが必要です。",
     parameters: "パラメータ", modelReady: "使用可", modelMissingCheckpoint: "モデルファイルが必要", modelMissingPackage: "追加インストールが必要", modelUnsupported: "このアプリでは未対応",
-    modelPlaceFile: "models フォルダに置くファイル", modelNeedsPackage: "必要なパッケージ / ファイル", modelsFolder: "models フォルダ",
+    dlStart: "ダウンロード", dlContinue: "続きをダウンロード", dlStop: "中止", dlStopping: "中止しています…", dlProgress: "ダウンロードの進み具合", dlChecking: "ファイルを確認しています…",
+    dlBackground: "設定を閉じても続きます。プログラムを終了したときは、あとで続きから始められます。", dlDone: "ダウンロードしました。このモデルを選んで「設定を保存」を押すと使えます。", dlDoneCurrent: "ダウンロードしました。次の撮影から使えます。",
+    dlBusy: "ほかのモデルをダウンロードしています。終わってから始めてください。", dlOffline: "インターネットにつながらないため、止まりました。接続を確認して、もう一度押すと続きから始めます。",
+    dlServer: "配布元（Meta）からダウンロードできませんでした。時間をおいて、もう一度押してください。", dlNoSpace: "ディスクの空きが足りません。空きを増やして、もう一度押してください。",
+    dlNotWritable: "models フォルダに書き込めませんでした。フォルダの場所と権限を確認してください。", dlDamaged: "届いたファイルが正しくなかったため、消しました。もう一度押してください。",
+    modelPlaceFile: "自分で models フォルダに置くときのファイル", modelNeedsPackage: "必要なパッケージ / ファイル", modelsFolder: "models フォルダ",
     sam3Requirements: "SAM 3 は Python 3.12 以上、CUDA対応GPU、Metaへの利用申請が必要なため、このアプリでは使用できません。",
     samDevice: "計算デバイス", deviceAuto: "自動（GPUがあれば使用）", deviceCpu: "CPU", deviceCuda: "GPU（CUDA）", cudaNotDetected: "このPCではCUDA対応GPUが検出されていません",
     samChangeWarning: "モデルや計算デバイスを変更すると、作業中の撮影とセグメンテーションは破棄されます。確定済みの輪郭は変わりません。",
@@ -260,7 +265,12 @@ const messages = {
     errModelUnavailable: "This model is not available yet", errCudaUnavailable: "A GPU (CUDA) is not available on this PC",
     samSection: "Outlining (SAM)", samModel: "Model in use", samModelHelp: "The AI model that outlines the part. Larger models need more time and memory.",
     parameters: "parameters", modelReady: "Ready", modelMissingCheckpoint: "Model file needed", modelMissingPackage: "Install needed", modelUnsupported: "Not supported in this app",
-    modelPlaceFile: "File to place in the models folder", modelNeedsPackage: "Package / file needed", modelsFolder: "Models folder",
+    dlStart: "Download", dlContinue: "Continue download", dlStop: "Cancel", dlStopping: "Cancelling…", dlProgress: "Download progress", dlChecking: "Checking the file…",
+    dlBackground: "Continues when Settings is closed. After closing the program it can be continued later.", dlDone: "Downloaded. Choose this model and save the settings to use it.", dlDoneCurrent: "Downloaded. It is used from the next capture.",
+    dlBusy: "Another model is being downloaded. Start this one afterwards.", dlOffline: "Stopped because there is no internet connection. Check it and press again to continue.",
+    dlServer: "The file could not be downloaded from Meta. Try again later.", dlNoSpace: "There is not enough free disk space. Free some and press again.",
+    dlNotWritable: "The models folder could not be written to. Check its location and permissions.", dlDamaged: "The file that arrived was not correct and was removed. Press again.",
+    modelPlaceFile: "To place it in the models folder yourself", modelNeedsPackage: "Package / file needed", modelsFolder: "Models folder",
     sam3Requirements: "SAM 3 needs Python 3.12 or later, a CUDA GPU and an access request to Meta, so this app cannot use it.",
     samDevice: "Compute device", deviceAuto: "Automatic (use the GPU if present)", deviceCpu: "CPU", deviceCuda: "GPU (CUDA)", cudaNotDetected: "No CUDA GPU was detected on this PC",
     samChangeWarning: "Changing the model or compute device discards the capture and segmentation in progress. Accepted contours are not changed.",
@@ -420,6 +430,7 @@ export function translateStatus(language: Language, value: string): string {
     return translate(language, exact[value]);
   }
   if (language === "ja") {
+    value = value.replace(/SAM checkpoint not found at (\S+)\. Download it in Settings\./, "輪郭を取るモデルがありません（$1）。「設定」からダウンロードできます。");
     const prefixes: Array<[string, string]> = [
       ["Startup error:", "起動エラー:"], ["Image source selected:", "画像を選択:"],
       ["Live camera preview restored", "ライブ表示に戻りました"], ["Live camera reconnecting...", "カメラ再接続中..."],

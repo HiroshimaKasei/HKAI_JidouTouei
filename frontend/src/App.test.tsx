@@ -111,6 +111,9 @@ const apiMock = vi.hoisted(() => {
     boardPdfUrl: vi.fn(() => "/api/calibration/board.pdf"),
     frameUrl: vi.fn(() => "/api/camera/frame"),
     saveSettings: vi.fn(),
+    getSamModels: vi.fn(),
+    downloadSamModel: vi.fn(),
+    cancelSamModelDownload: vi.fn(),
     browseFolders: vi.fn(),
     listDrawings: vi.fn(),
     drawingFileUrl: vi.fn((path: string) => `/api/drawings/file?path=${encodeURIComponent(path)}`),
@@ -135,10 +138,10 @@ function settingsInfo(overrides: { drawingsConfigured?: boolean; selection?: "bo
     },
     sam: {
       models: [
-        { id: "sam_vit_b", family: "sam1", label: "SAM ViT-B", checkpoint: "sam_vit_b_01ec64.pth", package: "segment_anything", params_m: 91, status: "ready" },
-        { id: "sam2.1_hiera_tiny", family: "sam2", label: "SAM 2.1 Tiny", checkpoint: "sam2.1_hiera_tiny.pt", package: "sam2", params_m: 38.9, status: "ready" },
+        { id: "sam_vit_b", family: "sam1", label: "SAM ViT-B", checkpoint: "sam_vit_b_01ec64.pth", package: "segment_anything", params_m: 91, status: "ready", size: 375_042_383, partial: 0 },
+        { id: "sam2.1_hiera_tiny", family: "sam2", label: "SAM 2.1 Tiny", checkpoint: "sam2.1_hiera_tiny.pt", package: "sam2", params_m: 38.9, status: "ready", size: 375_042_383, partial: 0 },
       ],
-      cuda_available: false, active_device: "cpu", error: "",
+      download: null, cuda_available: false, active_device: "cpu", error: "",
     },
     storage: { projects_dir: "C:\\app\\data\\projects", models_dir: "C:\\app\\models" },
     program: { version: "ebb73fa (2026-12-25)", update: null },
@@ -941,6 +944,8 @@ describe("localization", () => {
 
   it("translates dynamic ready and inference statuses at render time", () => {
     expect(translateStatus("ja", "Ready")).toBe("準備完了");
+    expect(translateStatus("ja", "Capture error: SAM checkpoint not found at models/sam_vit_b_01ec64.pth. Download it in Settings."))
+      .toBe("撮影エラー: 輪郭を取るモデルがありません（models/sam_vit_b_01ec64.pth）。「設定」からダウンロードできます。");
     expect(translateStatus("ja", "Running SAM inference...")).toBe("SAM推論を実行中...");
     expect(translateStatus("en", "Ready")).toBe("Ready");
   });

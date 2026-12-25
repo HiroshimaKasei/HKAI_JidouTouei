@@ -61,7 +61,7 @@ Google asks for access to all of Drive, because results are saved into a folder 
 
 - **Windows 11**, Git, Node.js **20+** and Python **3.11 recommended**; setup installs what is missing.
 - Imaging Source **DFK 33UX178** camera and matching ImagingControl4 driver/SDK for camera work. Tests without hardware cannot verify USB acquisition.
-- SAM ViT-B checkpoint: `models/sam_vit_b_01ec64.pth` (not committed). Other models appear in Settings and become selectable once their checkpoint is in `models/`: SAM ViT-L `sam_vit_l_0b3195.pth`, ViT-H `sam_vit_h_4b8939.pth`, and SAM 2.1 `sam2.1_hiera_tiny.pt` / `_small.pt` / `_base_plus.pt` / `_large.pt`. SAM 2.1 also needs Meta's `sam2` package, which is optional and not in `requirements.txt`: with Git installed, set `SAM2_BUILD_CUDA=0` and run `.venv\Scripts\python.exe -m pip install "git+https://github.com/facebookresearch/sam2.git"` (the PyPI package named `sam2` is a third-party copy). Checkpoints come from `https://dl.fbaipublicfiles.com/segment_anything_2/092824/<file>`. Only SAM 2.1 Tiny on CPU has been run, on the development PC with synthetic images. SAM 3 is not supported: it needs Python 3.12+, a CUDA GPU and gated checkpoints.
+- A SAM model file. Press **Download** next to the model in Settings (SAM ViT-B, the default, is 375 MB); the file comes from Meta and is used only when its size and SHA-256 are right. An interrupted download continues where it stopped. Without internet on the PC, place the file in `models/` yourself (never committed): ViT-B `sam_vit_b_01ec64.pth`, SAM ViT-L `sam_vit_l_0b3195.pth`, ViT-H `sam_vit_h_4b8939.pth`, and SAM 2.1 `sam2.1_hiera_tiny.pt` / `_small.pt` / `_base_plus.pt` / `_large.pt`. SAM 2.1 also needs Meta's `sam2` package, which is optional and not in `requirements.txt`: with Git installed, set `SAM2_BUILD_CUDA=0` and run `.venv\Scripts\python.exe -m pip install "git+https://github.com/facebookresearch/sam2.git"` (the PyPI package named `sam2` is a third-party copy). Checkpoints come from `https://dl.fbaipublicfiles.com/segment_anything_2/092824/<file>`. Only SAM 2.1 Tiny on CPU has been run, on the development PC with synthetic images. SAM 3 is not supported: it needs Python 3.12+, a CUDA GPU and gated checkpoints.
 - Torch 2.9 dependency and a suitable CUDA build/driver for the GPU; if unavailable, `SAM_DEVICE=auto` falls back to CPU. Do not assume a CPU installation has GPU acceleration.
 
 ## First-time Windows installation
@@ -74,7 +74,7 @@ Google asks for access to all of Drive, because results are saved into a folder 
    - connects a folder that came from a ZIP to GitHub, so that it can update itself,
    - creates or reuses `.venv`, installs the pinned packages and builds the screens,
    - puts **AI自動投影** with the smiling camera icon on the Desktop.
-3. Put the official `sam_vit_b_01ec64.pth` into `models/`. Outlines need it.
+3. Start the program and download SAM ViT-B in Settings, section 輪郭の切り出し（SAM）. Outlines need it.
 4. For live capture install the vendor's driver (IC4 GenTL Driver for USB3Vision Devices) and plug in the DFK. The Python package is not a USB driver.
 
 Setup never touches `data/` or `models/`, never replaces an unsuitable `.venv` and does not change the firewall. Correct a reported error and run it again. After moving the folder, double-click [bat\create-desktop-shortcut.bat](bat/create-desktop-shortcut.bat).

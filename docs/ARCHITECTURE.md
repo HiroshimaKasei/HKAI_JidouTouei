@@ -151,6 +151,7 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 | `GET /api/project/{project_id}/result.pdf` | Derived vector PDF |
 | `GET /api/project/{project_id}/{project_id}.hkai` | Editable archive |
 | `GET /api/project/{project_id}/samples/{sample_id}/{name}` | Capture/mask/contour/DXF |
+| `GET /api/settings/sam-models`, `POST .../{id}/download`, `POST .../download/cancel` | Models with download progress; start (409 while another one runs) and cancel |
 | `GET /api/settings` | Settings, folder states, models, program version and result of the last update check |
 | `POST /api/settings` | Validate and save settings, apply SAM model/device; field errors as `{field, code}` |
 | `GET /api/settings/folders?path=` | Sub-folder listing for the folder chooser |
@@ -181,7 +182,8 @@ Problems with Google are answered as `detail: "google:<code>"`; `googleText.ts` 
 - `GoogleAccount` (sign-in, tokens), `GoogleDrive` (Drive v3 over `httpx`), `DriveLibrary` (listings cached for 60 s), `DriveUploadService` (queue); built together in `google_services.py`.
 - `DrawingPicker.tsx`: server-side search of the drawing folder by part number / file name; opening a drawing starts a new inspection through the same path as Open PDF.
 - `SettingsDialog.tsx`: loads the settings view on open. It owns no workflow state: `App.tsx` keeps the last settings view and decides which open-drawing controls to show.
-- `SettingsService`: validation and atomic persistence of `data/settings.json`. `sam_models.py`: the list of selectable models and whether each has its package and checkpoint.
+- `SettingsService`: validation and atomic persistence of `data/settings.json`. `sam_models.py`: the list of selectable models with address, size and SHA-256, and whether each has its package and checkpoint.
+- `ModelDownloads` (`model_download.py`): one background download at a time into `models/<name>.part`, continued with HTTP ranges, renamed only after size and SHA-256 are right. The Settings page polls it; closing the page does not stop it.
 - `CameraSection.tsx`: camera, rotation and picture values. Sends one request at a time while a slider moves; asks before unsaved values are dropped. `CameraSettingsStore` keeps `data/camera.json`.
 - `CropSection.tsx` and `cropMath.ts`: choosing the crop by dragging or typing; pixels of the whole picture throughout.
 - `desktop.ts`: the only place that knows the program window (`window.pywebview`): opens pages in the PC's own browser and sets the question asked before closing.
