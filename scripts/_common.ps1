@@ -117,11 +117,79 @@ function Get-ScreensHash {
     return Get-FilesHash @($files | ForEach-Object { $_.FullName })
 }
 
-function Install-Packages {
+# PyTorch for the graphics card: on Windows requirements.txt alone gives a PyTorch that never uses one.
+# The first build the NVIDIA driver supports is taken; the same builds and limits as HKAI_AIKENSA.
+$TorchBuilds = [ordered]@{ 'cu128' = [version]'570.65'; 'cu126' = [version]'560.76' }
+
+function Get-NvidiaDriver {
+    $smi = @("$env:SystemRoot\System32\nvidia-smi.exe", "$env:ProgramFiles\NVIDIA Corporation\NVSMI\nvidia-smi.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $smi) { return $null }
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { return (& $smi '--query-gpu=driver_version' '--format=csv,noheader' 2>$null | Select-Object -First 1) -as [version] } catch { return $null } finally { $ErrorActionPreference = $eap }
+}
+
+function Get-TorchBuild {
+    $driver = Get-NvidiaDriver
+    if ($driver) { foreach ($build in $TorchBuilds.Keys) { if ($driver -ge $TorchBuilds[$build]) { return $build } } }
+    return ''
+}
+
+function Get-InstalledTorch {
+    # Such as 2.9.0+cu128; read from its file, because loading PyTorch takes seconds.
+    if ((Read-Stamp (Join-Path $Venv 'Lib\site-packages\torch\version.py')) -match "__version__ = '([^']+)'") { return $Matches[1] }
+    return ''
+}
+
+function Install-GpuTorch([string]$Build) {
+    # About 3 GB. Without it the program works on the processor, so a failure is told and stops nothing.
+    $wanted = @('torch', 'torchvision') | ForEach-Object {
+        if ([IO.File]::ReadAllText((Join-Path $Backend 'requirements.txt')) -notmatch "(?m)^$_==([\d.]+)") { throw "backend\requirements.txt names no version of $_." }
+        "$_==$($Matches[1])+$Build"
+    }
+    if ("torch==$(Get-InstalledTorch)" -eq $wanted[0]) { return }
+    try {
+        Remove-Item -LiteralPath $PackagesStamp -Force -ErrorAction SilentlyContinue   # interrupted here, the next start repairs the packages
+        Invoke-Native $Root $VenvPy (@('-m', 'pip', 'install', '--disable-pip-version-check', '--no-deps', '--index-url', "https://download.pytorch.org/whl/$Build") + $wanted)
+        Write-Log 'OK' "PyTorch for the graphics card installed ($Build)."
+    } catch {
+        Write-Log 'WARN' "PyTorch for the graphics card could not be installed. SAM works on the processor, only slower; run bat\setup.bat again to retry. $_"
+    }
+}
+
+function Install-Packages([switch]$Gpu) {
+    # Setup (-Gpu) fetches the PyTorch for the graphics card. A start does not wait for such a download, but an
+    # update must not put the PyTorch without graphics card back either.
+    $build = if ($Gpu -or (Get-InstalledTorch) -like '*+cu*') { Get-TorchBuild }
+    if ($build) { Install-GpuTorch $build }
     Invoke-Native $Root $VenvPy @('-m', 'pip', 'install', '--disable-pip-version-check', '-r', 'requirements.txt')
     Invoke-Native $Root $VenvPy @('-m', 'pip', 'check')
     [IO.File]::WriteAllText($PackagesStamp, (Get-PackagesHash))
 }
+
+$Sam2File  = Join-Path $Backend 'requirements-sam2.txt'
+$Sam2Stamp = Join-Path $Venv '.sam2-made-from'
+
+function Install-Sam2 {
+    # The package for the SAM 2.1 models. Optional: a failure is told and never stops setup or a start. A start
+    # tries each version once, so that a PC without internet does not wait every time; setup always tries.
+    $hash = Get-FilesHash @($Sam2File)
+    try {
+        $env:SAM2_BUILD_CUDA = '0'   # its CUDA part needs a compiler and only smooths masks
+        # Built with the PyTorch that is installed; otherwise pip would download another one for the build.
+        Invoke-Native $Root $VenvPy @('-m', 'pip', 'install', '--disable-pip-version-check', 'setuptools>=70.1')
+        Invoke-Native $Root $VenvPy @('-m', 'pip', 'install', '--disable-pip-version-check', '--no-build-isolation', '-r', 'backend\requirements-sam2.txt')
+        Invoke-Native $Root $VenvPy @('-c', 'from sam2.build_sam import build_sam2; from sam2.sam2_image_predictor import SAM2ImagePredictor')
+        [IO.File]::WriteAllText($Sam2Stamp, $hash)
+        Write-Log 'OK' 'Package for the SAM 2.1 models installed.'
+    } catch {
+        Write-Log 'WARN' "The package for the SAM 2.1 models could not be installed. The SAM 1 models work without it; run setup again to retry. $_"
+        # A package that does not load must not look usable in the program.
+        if (-not (Test-Native $VenvPy @('-c', 'from sam2.build_sam import build_sam2'))) { [void](Test-Native $VenvPy @('-m', 'pip', 'uninstall', '-y', 'SAM-2')) }
+        try { [IO.File]::WriteAllText($Sam2Stamp, "tried $hash") } catch { }
+    }
+}
+
+function Test-Sam2Due { return (Read-Stamp $Sam2Stamp) -notin @((Get-FilesHash @($Sam2File)), "tried $(Get-FilesHash @($Sam2File))") }
 
 function Build-Screens {
     $env:NO_COLOR = '1'   # colour codes would only be noise in this window and in the log

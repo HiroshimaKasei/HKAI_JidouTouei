@@ -9,9 +9,8 @@ PyMuPDF==1.26.3
 numpy==2.2.6
 pydantic==2.11.7
 pydantic-settings==2.10.1
-# Use a CUDA build that supports Blackwell/RTX 50 series on your machine.
-# Example (verify on your driver/toolkit):
-# pip install --index-url https://download.pytorch.org/whl/cu128 torch==2.9.0 torchvision==0.24.0
+# From here Windows gets a PyTorch without graphics card. Setup installs the one for NVIDIA cards first
+# (scripts/_common.ps1, Install-GpuTorch), which satisfies these lines too. Both versions belong together.
 torch==2.9.0
 torchvision==0.24.0
 segment-anything @ https://github.com/facebookresearch/segment-anything/archive/dca509fe793f601edb92606367a655c15ac00fdf.zip

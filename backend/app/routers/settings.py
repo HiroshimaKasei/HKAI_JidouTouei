@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, replace
 from functools import lru_cache
+import os
 from pathlib import Path
 import subprocess
 from typing import Any
@@ -21,6 +22,9 @@ from app.services.settings_service import AppSettings, SettingsValidationError, 
 from app.state import sam_service, settings_service
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+# Comes with every NVIDIA driver.
+NVIDIA_DRIVER = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvml.dll"
 
 
 class SettingsUpdate(BaseModel):
@@ -85,6 +89,15 @@ def program_version() -> str:
     return answer.stdout.strip() if answer.returncode == 0 else ""
 
 
+def _cuda_problem() -> str:
+    """Why SAM cannot use a graphics card: not every reason is a missing one."""
+    if torch.cuda.is_available():
+        return ""
+    if not NVIDIA_DRIVER.exists():
+        return "no_card"
+    return "cpu_build" if torch.version.cuda is None else "driver"
+
+
 def _describe() -> dict[str, Any]:
     settings = settings_service.get()
     sam_status = sam_service.gpu_status()
@@ -100,6 +113,7 @@ def _describe() -> dict[str, Any]:
             "models": describe_models(),
             "download": app_state.model_downloads.status(),
             "cuda_available": bool(torch.cuda.is_available()),
+            "cuda_problem": _cuda_problem(),
             "active_device": sam_status.get("active_device", "cpu"),
             "error": sam_status.get("error", ""),
         },

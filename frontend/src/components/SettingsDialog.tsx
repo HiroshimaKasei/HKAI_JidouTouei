@@ -65,6 +65,9 @@ const UPDATE_KEYS: Record<string, TranslationKey> = {
   failed: "updateFailed",
 };
 
+// There is a graphics card, but SAM cannot use it.
+const CUDA_KEYS: Record<string, TranslationKey> = { cpu_build: "cudaCpuBuild", driver: "cudaDriver" };
+
 type FolderField = "drawings_dir" | "export_dir";
 
 function FolderChooser({ language, start, onChoose, onCancel }: {
@@ -395,8 +398,9 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                       <option key={value} value={value} disabled={value === "cuda" && !info.sam.cuda_available && info.settings.sam_device !== "cuda"}>{t(label)}</option>
                     ))}
                   </select>
-                  {!info.sam.cuda_available ? <span className="hint inline">{t("cudaNotDetected")}</span> : null}
+                  {!info.sam.cuda_available && !CUDA_KEYS[info.sam.cuda_problem ?? ""] ? <span className="hint inline">{t("cudaNotDetected")}</span> : null}
                 </div>
+                {CUDA_KEYS[info.sam.cuda_problem ?? ""] ? <p className="settings-notice warn">{t(CUDA_KEYS[info.sam.cuda_problem ?? ""])}</p> : null}
                 {fieldErrors.sam_device ? <p className="error-text" role="alert">{fieldErrors.sam_device}</p> : null}
               </div>
               <p className="hint">{t("samChangeWarning")}</p>

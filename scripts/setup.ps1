@@ -112,8 +112,15 @@ try {
         Invoke-Native $Root $python[0] (@($python | Select-Object -Skip 1) + @('-m', 'venv', '.venv'))
     }
     if (-not (Test-Native $VenvPy @('-c', "import sys, struct; sys.exit(not ($PyOk))"))) { throw "$Venv does not hold a 64-bit Python 3.10 to 3.13. Move it away, then run setup again." }
-    Install-Packages | ForEach-Object { Write-Host "  $_" }
+    $build = Get-TorchBuild
+    if ($build) { Write-Host '  NVIDIA graphics card found: the packages for it are about 3 GB, once.' }
+    Install-Packages -Gpu | ForEach-Object { Write-Host "  $_" }
     Invoke-Native $Root $VenvPy @('-c', 'import fastapi, uvicorn, multipart, cv2, ezdxf, pymupdf, pydantic_settings, torch, torchvision, imagingcontrol4, webview; from segment_anything import SamPredictor')
+    Install-Sam2 | ForEach-Object { Write-Host "  $_" }
+    $gpu = Test-Native $VenvPy @('-c', "import torch; x = torch.ones(64, 64, device='cuda'); assert (x @ x).sum().item() == 64 ** 3")
+    if ($gpu) { Write-Host '  SAM uses the graphics card.' -ForegroundColor Green }
+    elseif ($build) { Write-Host '  グラフィックボードは使えません。SAM は CPU で動きます（遅くなります）。 / The graphics card cannot be used: SAM runs on the processor, which is slower.' -ForegroundColor Yellow }
+    elseif (Get-NvidiaDriver) { Write-Host '  NVIDIA のドライバーが古いため、グラフィックボードを使えません。ドライバーを更新して、もう一度実行してください。 / The NVIDIA driver is too old: update it, then run setup again.' -ForegroundColor Yellow }
 
     Write-Step '4/5  Screens'
     Build-Screens | ForEach-Object { Write-Host "  $_" }

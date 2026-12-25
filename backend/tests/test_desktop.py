@@ -261,6 +261,71 @@ def test_screens_are_replaced_only_by_finished_ones(tmp_path: Path) -> None:
     assert (tools / "calls.txt").read_text().split() == ["ci", "run", "run", "run", "run"], "modules are installed once"
 
 
+def test_the_sam2_package_never_stops_setup_or_a_start(tmp_path: Path) -> None:
+    root = tmp_path / "program"
+    shutil.copytree(SCRIPTS, root / "scripts")
+    (root / ".venv").mkdir()
+    (root / "backend").mkdir()
+    wanted = root / "backend" / "requirements-sam2.txt"
+    shutil.copyfile(SCRIPTS.parent / "backend" / "requirements-sam2.txt", wanted)
+
+    def run(fails_at: str = "nothing") -> list[str]:
+        """Is it due, the calls of pip and python, is it due again."""
+        # Instead of the real programs: notes the call, and fails when it contains the given word.
+        fake = ("function Invoke-Native($Dir, $Exe, $Arguments) { \"$Arguments\"; if (\"$Arguments\" -match '%s') { throw 'no internet' } }; "
+                "function Test-Native($Exe, $Arguments) { if ($Arguments -contains 'uninstall') { Write-Host 'uninstalled' }; return '%s' -eq 'nothing' }; " % (fails_at, fails_at))
+        done = _powershell("-Command", f". {_quote(root / 'scripts' / '_common.ps1')}; {fake} Test-Sam2Due; Install-Sam2; Test-Sam2Due")
+        assert done.returncode == 0, done.stderr
+        return done.stdout.splitlines()
+
+    lines = run()
+    assert (lines[0], lines[-1]) == ("True", "False")
+    assert any("--no-build-isolation" in line for line in lines) and any("build_sam2" in line for line in lines)
+    assert run()[0] == "False", "an installed one is not installed again by a start"
+
+    wanted.write_text("SAM-2 @ https://example.invalid/newer.zip", encoding="utf-8")
+    lines = run(fails_at="requirements-sam2")
+    assert (lines[0], lines[-1]) == ("True", "False"), "tried once by a start, then left alone"
+    assert "uninstalled" in lines, "a package that does not load is not offered in the program"
+    assert run()[-1] == "False"
+    assert not (root / ".venv" / ".sam2-made-from").read_text().startswith("tried"), "setup tries again"
+
+
+def test_the_pytorch_for_the_graphics_card(tmp_path: Path) -> None:
+    root = tmp_path / "program"
+    shutil.copytree(SCRIPTS, root / "scripts")
+    (root / "backend").mkdir()
+    for name in ("requirements.txt", "backend/requirements.txt"):
+        shutil.copyfile(SCRIPTS.parent / name, root / name)
+    installed = root / ".venv" / "Lib" / "site-packages" / "torch" / "version.py"
+    installed.parent.mkdir(parents=True)
+
+    def run(have: str, driver: str, switch: str = "", fails: bool = False) -> list[str]:
+        """The packages that pip is asked for, call by call."""
+        installed.write_text(f"__version__ = '{have}'\n" if have else "", encoding="utf-8")
+        fake = (f"function Get-NvidiaDriver {{ '{driver}' -as [version] }}; function Invoke-Native($Dir, $Exe, $Arguments) {{ \"CALL $Arguments\"; "
+                f"if (${fails} -and \"$Arguments\" -match 'index-url') {{ throw 'no internet' }} }}; ")
+        done = _powershell("-Command", f". {_quote(root / 'scripts' / '_common.ps1')}; {fake} Install-Packages {switch}")
+        assert done.returncode == 0, done.stderr
+        return [line for line in done.stdout.splitlines() if line.startswith("CALL -m pip install")]
+
+    def build(calls: list[str]) -> str:
+        assert calls[-1].endswith("-r requirements.txt"), "the other packages come after it"
+        return calls[0].partition("/whl/")[2] if len(calls) == 2 else ""
+
+    versions = dict(re.findall(r"^(torch|torchvision)==([\d.]+)$", (root / "backend" / "requirements.txt").read_text(encoding="utf-8"), re.M))
+    cpu, cuda = f"{versions['torch']}+cpu", f"{versions['torch']}+cu128"
+    both = "torch=={torch}+{0} torchvision=={torchvision}+{0}"
+    assert build(run(cpu, "621.47", "-Gpu")) == "cu128 " + both.format("cu128", **versions)
+    assert build(run("", "621.47", "-Gpu")).startswith("cu128 "), "before the others, so that the one without graphics card is never fetched"
+    assert build(run(cpu, "565.90", "-Gpu")) == "cu126 " + both.format("cu126", **versions)
+    assert build(run(cuda, "621.47", "-Gpu")) == "", "already there"
+    assert build(run(cpu, "472.12", "-Gpu")) == build(run(cpu, "", "-Gpu")) == "", "driver too old, no card"
+    assert build(run(cpu, "621.47")) == "", "a start does not wait for 3 GB"
+    assert build(run("2.0.0+cu128", "621.47")).startswith("cu128 "), "an update keeps the graphics card"
+    assert build(run(cpu, "621.47", "-Gpu", fails=True)).startswith("cu128 "), "without it the program still gets installed"
+
+
 def test_status_file_is_shared_with_powershell(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(config, "STARTUP_FILE", tmp_path / "data" / "startup.json")
     startup_status.write("server", "running", "starting", port=8020)

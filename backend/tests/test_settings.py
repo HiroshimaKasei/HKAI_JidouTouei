@@ -443,3 +443,15 @@ def test_real_sam2_tiny_segments_a_synthetic_shadow_on_cpu() -> None:
     out = service.predict("disc", [(200.0, 300.0)], [1], request_id=1)
     mask = service.get_candidate_mask("disc", 1, out["best_index"]).astype(bool)
     assert (mask & disc_truth).sum() / (mask | disc_truth).sum() > 0.9
+
+
+@pytest.mark.parametrize(("available", "driver", "build", "problem"), [
+    (True, True, "12.8", ""), (False, True, None, "cpu_build"), (False, True, "12.8", "driver"), (False, False, None, "no_card"),
+])
+def test_tells_why_the_graphics_card_is_not_used(monkeypatch, tmp_path, available, driver, build, problem) -> None:
+    from app.routers import settings as router
+
+    monkeypatch.setattr(router.torch.cuda, "is_available", lambda: available)
+    monkeypatch.setattr(router.torch.version, "cuda", build)
+    monkeypatch.setattr(router, "NVIDIA_DRIVER", tmp_path if driver else tmp_path / "missing")
+    assert TestClient(app).get("/api/settings").json()["sam"]["cuda_problem"] == problem

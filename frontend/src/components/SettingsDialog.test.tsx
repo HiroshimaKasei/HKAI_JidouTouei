@@ -380,6 +380,14 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ auto_outline: true })));
   });
 
+  it.each([["cpu_build", /run setup.bat in the bat folder/], ["driver", /Update its driver/], ["no_card", /No CUDA GPU was detected/]])("says why the graphics card is not used: %s", async (problem, words) => {
+    const loaded = info();
+    loaded.sam.cuda_problem = problem;
+    vi.mocked(getSettings).mockResolvedValue(loaded);
+    renderDialog();
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it("reports a settings load failure", async () => {
     vi.mocked(getSettings).mockRejectedValue(new Error("server offline"));
     renderDialog();

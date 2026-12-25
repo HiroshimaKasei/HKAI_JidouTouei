@@ -69,6 +69,7 @@ else {
 
 # After an update, and after one that could not be finished last time.
 $packages = (Read-Stamp $PackagesStamp) -ne (Get-PackagesHash)
+$sam2 = Test-Sam2Due
 $screens = (Read-Stamp $ScreensStamp) -ne (Get-ScreensHash)
 $trouble = ''
 if ($packages) {
@@ -77,6 +78,11 @@ if ($packages) {
     try { Install-Packages | ForEach-Object { Write-Host "  $_" }; Write-Log 'OK' 'Program packages installed.' }
     catch { $trouble = 'packages_failed'; Write-Log 'WARN' "Program packages could not be installed; trying again at the next start. $_" }
 }
+if ($sam2 -and -not $trouble) {
+    Write-Step 'Installing the package for the SAM 2.1 models'
+    Set-Status 'install' 'running' 'packages'
+    Install-Sam2 | ForEach-Object { Write-Host "  $_" }
+}
 if ($screens) {
     Write-Step 'Building the screens'
     Set-Status 'install' 'running' 'screens'
@@ -84,7 +90,7 @@ if ($screens) {
     catch { $trouble = 'screens_failed'; Write-Log 'WARN' "The screens could not be built; using the earlier ones and trying again at the next start. $_" }
 }
 if ($trouble) { Set-Status 'install' 'warn' $trouble }
-elseif ($packages -or $screens) { Set-Status 'install' 'done' 'done' }
+elseif ($packages -or $sam2 -or $screens) { Set-Status 'install' 'done' 'done' }
 else { Set-Status 'install' 'skipped' 'none' }
 if (-not (Test-Path -LiteralPath (Join-Path $Frontend 'dist\index.html'))) {
     Set-Status 'server' 'failed' 'no_screens'

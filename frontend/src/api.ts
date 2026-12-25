@@ -448,7 +448,7 @@ export type SamModels = { models: SamModelInfo[]; download: ModelDownload | null
 export type SettingsInfo = {
   settings: SettingsValues;
   folders: { drawings: FolderState; export: FolderState; google_drawings: FolderState; google_export: FolderState };
-  sam: SamModels & { cuda_available: boolean; active_device: string; error: string };
+  sam: SamModels & { cuda_available: boolean; cuda_problem?: string; active_device: string; error: string };
   storage: { projects_dir: string; models_dir: string };
   // `update` is what the last start found on GitHub; null when it did not look.
   program: { version: string; update: { state: string; code: string; args: Record<string, string> } | null };
