@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { translate, type Language } from "../i18n";
-import type { SampleData, SampleStyle } from "../types/models";
+import { drawnScale, toggleMirror } from "../overlayGeometry";
+import type { SampleData, SampleStyle, Sizing } from "../types/models";
 
 type Props = {
   language: Language;
   isPredicting: boolean;
   samples: SampleData[];
   selectedSampleId: string | null;
-  overlayScale: number;
+  selectedPage: number;
+  sizing: Sizing;
+  // Whether the size of a pixel is calibrated for the next capture; null = not known yet.
+  scaleReady: boolean | null;
   styleColors: string[];
   defaultStyle: SampleStyle;
   onSelectSample: (sampleId: string) => void;
@@ -18,6 +22,8 @@ type Props = {
   onDeleteSample: (sampleId: string) => void;
   onRedoSelectedSample: () => void;
   onSetOverlayScale: (scale: number) => void;
+  onSetTrueSize: (on: boolean) => void;
+  onSetDrawingScale: (scale: number) => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -37,6 +43,19 @@ function TransformInput({ label, value, onChange }: { label: string; value: numb
   }} onBlur={() => setDraft(String(value))} /></label>;
 }
 
+// "5 : 1". While it is being typed it may be empty or 0, which is not used.
+function DrawingScaleInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => {
+    setDraft((current) => Number(current) === value ? current : String(value));
+  }, [value]);
+  return <label>{label}<input type="number" step="any" min="0" value={draft} onChange={(event) => {
+    setDraft(event.target.value);
+    const next = event.target.valueAsNumber;
+    if (next > 0 && next <= 1000) onChange(next);
+  }} onBlur={() => setDraft(String(value))} /> : 1</label>;
+}
+
 function HexColorInput({ value, label, onChange }: { value: string; label: string; onChange: (value: string) => void }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
@@ -49,15 +68,19 @@ function HexColorInput({ value, label, onChange }: { value: string; label: strin
 
 export function InspectionInspector({
   language, isPredicting,
-  samples, selectedSampleId, overlayScale, styleColors, defaultStyle,
+  samples, selectedSampleId, selectedPage, sizing, scaleReady, styleColors, defaultStyle,
   onSelectSample,
-  onUpdateSample, onUpdateSampleStyle, onApplyStyleToAll, onDeleteSample, onRedoSelectedSample, onSetOverlayScale,
+  onUpdateSample, onUpdateSampleStyle, onApplyStyleToAll, onDeleteSample, onRedoSelectedSample, onSetOverlayScale, onSetTrueSize, onSetDrawingScale,
   canUndo, canRedo, onUndo, onRedo,
 }: Props) {
   const selectedSample = useMemo(
     () => samples.find((sample) => sample.sampleId === selectedSampleId) ?? null,
     [samples, selectedSampleId]
   );
+
+  const trueSize = sizing.drawingScale > 0;
+  const unscaled = samples.filter((sample) => sample.mmPerPx <= 0).map((sample) => sample.sampleId);
+  const paper = sizing.pages[selectedPage - 1];
 
   return (
     <aside className="panel inspector-panel" aria-label={translate(language, "inspector")}>
@@ -88,6 +111,7 @@ export function InspectionInspector({
             <TransformInput label={translate(language, "positionX")} value={selectedSample.transform.tx} onChange={(tx) => onUpdateSample(selectedSample.sampleId, { tx })} />
             <TransformInput label={translate(language, "positionY")} value={selectedSample.transform.ty} onChange={(ty) => onUpdateSample(selectedSample.sampleId, { ty })} />
             <TransformInput label={translate(language, "rotationDegrees")} value={selectedSample.transform.rotationDeg} onChange={(rotationDeg) => onUpdateSample(selectedSample.sampleId, { rotationDeg })} />
+            <button aria-pressed={selectedSample.transform.mirrored} onClick={() => onUpdateSample(selectedSample.sampleId, toggleMirror(selectedSample, drawnScale(selectedSample, sizing)))}>{translate(language, "mirror")}</button>
           </div> : <p className="empty-state">{translate(language, "selectSample")}</p>}
         </details>
 
@@ -114,8 +138,18 @@ export function InspectionInspector({
 
         <details className="inspector-section" open>
           <summary>{translate(language, "overlaySettings")}</summary>
-          <div className="control-row"><label>{translate(language, "overlayScale")}<input type="number" step="0.01" min="0.01" value={overlayScale} onChange={(event) => { const value = event.target.valueAsNumber; if (Number.isFinite(value) && value >= 0.01) onSetOverlayScale(value); }} /></label></div>
-          <div className="hint">{translate(language, "scaleMeaning")}</div>
+          <label className="settings-choice"><input type="checkbox" checked={trueSize} onChange={(event) => onSetTrueSize(event.target.checked)} /><span>{translate(language, "trueSize")}</span></label>
+          {trueSize ? <>
+            <div className="control-row"><DrawingScaleInput label={translate(language, "drawingScale")} value={sizing.drawingScale} onChange={onSetDrawingScale} /></div>
+            {paper ? <div className="hint">{translate(language, "drawingPaper").replace("{paper}", `${Math.round(paper.width)} × ${Math.round(paper.height)}`)}{selectedSample && selectedSample.mmPerPx > 0 ? ` ${translate(language, "pixelIs").replace("{mm}", String(selectedSample.mmPerPx))}` : ""}</div> : null}
+            <div className="hint">{translate(language, "trueSizeHelp")}</div>
+          </> : null}
+          {trueSize && unscaled.length ? <p className="settings-notice warn">{translate(language, "trueSizeSamples").replace("{ids}", unscaled.join(", "))}</p> : null}
+          {trueSize && scaleReady === false ? <p className="settings-notice warn">{translate(language, "trueSizeNoScale")}</p> : null}
+          {!trueSize || unscaled.length || scaleReady === false ? <>
+            <div className="control-row"><label>{translate(language, "overlayScale")}<input type="number" step="0.01" min="0.01" value={sizing.overlayScale} onChange={(event) => { const value = event.target.valueAsNumber; if (Number.isFinite(value) && value >= 0.01) onSetOverlayScale(value); }} /></label></div>
+            <div className="hint">{translate(language, "scaleMeaning")}</div>
+          </> : null}
           {selectedSample ? <div className="hint">#{selectedSample.sampleId} / P{selectedSample.pageNumber}</div> : null}
         </details>
       </div>

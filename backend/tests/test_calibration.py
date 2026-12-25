@@ -383,3 +383,62 @@ def test_no_picture_is_a_normal_answer(shows, monkeypatch) -> None:
     with TestClient(app) as client:
         answer = client.post("/api/calibration/detect", headers=_operator(client))
         assert answer.status_code == 200 and answer.json()["code"] == "no_frame"
+
+
+def test_size_of_a_pixel_is_only_used_for_pictures_like_the_measured_one(tmp_path, calibrated, plate_frame) -> None:
+    """Measured in flattened pictures of one camera; anything else would give a wrong size without anybody noticing."""
+    def use(service=calibrated, flattened=True, **kwargs) -> tuple[str, str, float]:
+        frame = _frame(plate_frame, **kwargs)
+        found = service.scale(frame.source, frame.camera_key, frame.size, flattened)
+        assert service.mm_per_px(frame, flattened) == found["mm_per_px"]
+        return found["state"], found["code"], found["mm_per_px"]
+
+    assert use() == ("none", "scale_missing", 0)
+    with pytest.raises(CalibrationError, match="no_pending_scale"):
+        calibrated.save_scale()
+    assert calibrated.propose_scale(_frame(plate_frame), True, 160.0, 144.0, 10, 9)["warnings"] == []
+    assert use() == ("none", "scale_missing", 0), "not before it is registered"
+    calibrated.save_scale()
+    assert use() == use(orientation=0) == ("on", "", 0.0625)
+    assert use(source="test", key="") == ("on", "", 0.0625), "a saved picture of this camera"
+    assert use(flattened=False) == ("problem", "plate_changed", 0)
+    assert use(key="other:1") == ("problem", "other_camera", 0)
+    small = _frame(cv2.resize(plate_frame, None, fx=0.5, fy=0.5))
+    assert calibrated.scale(small.source, small.camera_key, small.size, True)["code"] == "image_size"
+    # It survives a restart, and a new plate reference ends it.
+    again = CalibrationService(calibrated._root)
+    assert use(again) == ("on", "", 0.0625)
+    assert again.detect_plate(_frame(plate_frame), 1.0)["ok"]
+    again.save_plate()
+    assert use(again) == ("problem", "plate_changed", 0)
+    # One made from an opened picture is not used for the camera.
+    again.propose_scale(_frame(plate_frame, source="test", key=""), True, 160.0, 144.0, 10, 9)
+    again.save_scale()
+    assert use(again) == ("problem", "test_calibration", 0)
+    assert len(list((calibrated._root / "history").glob("scale_until_*.json"))) == 1
+
+
+@pytest.mark.parametrize("broken", ["{", '{"mm_per_px": 0.05}', "null"])
+def test_a_damaged_scale_file_is_kept_and_not_used(tmp_path, broken) -> None:
+    (tmp_path / "scale.json").write_text(broken, encoding="utf-8")
+    service = CalibrationService(tmp_path)
+    assert service.load_error and service.scale("camera", KEY, None, False)["state"] == "none"
+    assert (tmp_path / "scale.json").read_text(encoding="utf-8") == broken
+
+
+def test_a_capture_carries_the_size_of_its_pixels(shows, isolated_calibration) -> None:
+    picture = np.full((400, 600, 3), 90, np.uint8)
+    client = TestClient(app)
+    headers = _operator(client)
+    shows(picture)
+    assert client.post("/api/camera/capture", headers=headers).json()["mm_per_px"] == 0
+    native = camera_service.native_frame()
+    isolated_calibration.propose_scale(native, False, 200.0, 180.0, 10, 9)
+    isolated_calibration.save_scale()
+    assert client.post("/api/camera/capture", headers=headers).json()["mm_per_px"] == 0.05
+    # A crop cuts pixels off, it does not change their size.
+    camera_service.set_crop(0, 0, 200, 200, True)
+    cropped = client.post("/api/camera/capture", headers=headers).json()
+    assert (cropped["width"], cropped["mm_per_px"]) == (200, 0.05)
+    shows(picture[:300])
+    assert client.post("/api/camera/capture", headers=headers).json()["mm_per_px"] == 0

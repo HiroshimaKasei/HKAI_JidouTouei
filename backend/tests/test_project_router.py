@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
+import shutil
 import zipfile
 
 import cv2
+import ezdxf
 import fitz
 import numpy as np
 import pytest
@@ -100,10 +103,14 @@ def test_save_load_repeated_preserves_multi_sample_and_dxf(tmp_path: Path, monke
     assert loaded["selected_page"] == 1
     assert len(loaded["samples"]) == 2
     assert {s["page_number"] for s in loaded["samples"]} == {1, 2}
+    # Projects from before the size calibration keep their typed scale.
+    assert loaded["drawing_scale"] == 0 and [s["mm_per_px"] for s in loaded["samples"]] == [0, 0]
 
     # Re-save same project with a switched selected page and new source PDF.
     payload2 = _save_payload(selected_page=2)
     payload2["overlay_scale"] = 1.25
+    payload2["drawing_scale"] = 5
+    payload2["samples"][0]["mm_per_px"] = 0.05
     resp2 = client.post(
         "/api/project/save",
         headers=headers,
@@ -117,6 +124,7 @@ def test_save_load_repeated_preserves_multi_sample_and_dxf(tmp_path: Path, monke
     loaded2 = load_resp2.json()
     assert loaded2["selected_page"] == 2
     assert loaded2["overlay_scale"] == 1.25
+    assert loaded2["drawing_scale"] == 5 and [s["mm_per_px"] for s in loaded2["samples"]] == [0.05, 0]
     assert len(loaded2["samples"]) == 2
 
     # Ensure derived DXF artifacts remain available after repeated saves.
@@ -247,6 +255,47 @@ def test_deleted_samples_excluded_from_archive_and_restored_after_undo(project_c
     assert (pdir / "samples" / "002" / "002_capture.png").read_bytes() == old_capture
     with zipfile.ZipFile(pdir / "projA.hkai") as archive:
         assert archive.read("samples/002/002_capture.png") == old_capture
+
+
+def test_mirrored_sample_survives_save_load_and_archive(project_client, tmp_path):
+    client, headers, _ = project_client
+    payload = _save_payload()
+    payload["samples"][1]["contour_points"] = [[[1, 1], [9, 1], [1, 9]]]
+    assert _post_save(client, headers, payload, _initial_files()).status_code == 200
+    pdir = tmp_path / "projA"
+    # A project from before the option has no such field; opening it must not rewrite the file.
+    stored = json.loads((pdir / "project.json").read_text(encoding="utf-8"))
+    for sample in stored["samples"]:
+        del sample["transform"]["mirrored"]
+    (pdir / "project.json").write_text(json.dumps(stored), encoding="utf-8")
+    old = _project_files(pdir)
+    loaded = client.get("/api/project/load/projA").json()
+    assert [sample["transform"]["mirrored"] for sample in loaded["samples"]] == [False, False]
+    assert _project_files(pdir) == old
+
+    payload["samples"][1]["transform"]["mirrored"] = True
+    assert _post_save(client, headers, payload).status_code == 200
+    sample_files = "samples/002/"
+    new = _project_files(pdir)
+    for name in old:
+        if name.startswith(sample_files) and not name.endswith(".dxf"):
+            assert new[name] == old[name]
+    assert _polylines(new[f"{sample_files}contour.dxf"]) == _polylines(old[f"{sample_files}contour.dxf"])
+
+    shutil.copyfile(pdir / "projA.hkai", tmp_path / "copy.hkai")
+    shutil.rmtree(pdir)
+    response = client.post("/api/project/import", headers=headers, files={
+        "archive": ("projA.hkai", (tmp_path / "copy.hkai").read_bytes(), "application/zip"),
+    })
+    assert response.json() == {"project_id": "projA"}
+    second = client.get("/api/project/load/projA").json()["samples"][1]
+    assert second["transform"] == {**payload["samples"][1]["transform"], "mirrored": True}
+    assert second["contour_points"] == payload["samples"][1]["contour_points"]
+
+
+def _polylines(dxf: bytes) -> list[list[tuple[float, ...]]]:
+    document = ezdxf.read(io.StringIO(dxf.decode("utf-8")))
+    return [[tuple(point) for point in entity.get_points()] for entity in document.modelspace().query("LWPOLYLINE")]
 
 
 def test_undo_restores_assets_after_sample_id_and_filename_reuse(project_client, tmp_path):

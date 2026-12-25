@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import fitz
 import pytest
 
 from app.services.pdf_export_service import PdfExportService
+
+# PdfOverlayPanel.test.tsx checks the screen against the same numbers.
+MIRROR = json.loads(
+    (Path(__file__).parents[2] / "frontend/src/test/mirrorCases.json").read_text(encoding="utf-8")
+)
+
+# overlayGeometry.test.ts checks the screen against the same sizes.
+SIZES = json.loads((Path(__file__).parents[2] / "frontend/src/test/sizeCases.json").read_text(encoding="utf-8"))
 
 
 def _source_pdf(path: Path, pages: list[tuple[int, int, int, tuple[int, int, int, int] | None]]) -> bytes:
@@ -256,6 +265,34 @@ def test_display_geometry_with_rotation_crop_and_origin(
                 assert displayed == pytest.approx((x * width / 1000, y * width / 1000), abs=0.01)
 
 
+@pytest.mark.parametrize("case", MIRROR["cases"], ids=lambda case: f"{case['after']['rotation_deg']}deg")
+@pytest.mark.parametrize(("page_rotation", "crop"), [(0, None), (90, None), (180, (50, 100, 550, 700)), (270, (50, 100, 550, 700))])
+def test_mirrored_outline_matches_the_screen(
+    tmp_path: Path, case: dict, page_rotation: int, crop: tuple[int, int, int, int] | None
+) -> None:
+    source, result = tmp_path / "source.pdf", tmp_path / "result.pdf"
+    _source_pdf(source, [(600, 800, page_rotation, crop)])
+    sample = _sample(contour_points=MIRROR["contour_points"], hole_points=MIRROR["hole_points"], transform=case["after"])
+    hidden = {**sample, "transform": {**case["after"], "visible": False}}
+    PdfExportService().export(source, result, {"overlay_scale": case["overlay_scale"], "samples": [sample, hidden]})
+
+    assert sample["contour_points"] == MIRROR["contour_points"]
+    with fitz.open(result) as document:
+        page = document[0]
+        width, height = page.rect.width, page.rect.height
+        displayed = {
+            0: lambda p: (p.x, p.y), 90: lambda p: (width - p.y, p.x),
+            180: lambda p: (width - p.x, height - p.y), 270: lambda p: (p.y, height - p.x),
+        }[page_rotation]
+        page.set_rotation(0)
+        drawings = page.get_drawings()
+        assert len(drawings) == 2
+        for drawing, contour in zip(drawings, case["drawn"]):
+            assert len(drawing["items"]) == len(contour)
+            for item, (x, y) in zip(drawing["items"], contour):
+                assert displayed(item[1]) == pytest.approx((x * width / 1000, y * width / 1000), abs=0.01)
+
+
 def test_mixed_samples_on_rotated_pages_of_different_widths(tmp_path: Path) -> None:
     source, result = tmp_path / "source.pdf", tmp_path / "result.pdf"
     source_bytes = _source_pdf(
@@ -295,3 +332,30 @@ def test_mixed_samples_on_rotated_pages_of_different_widths(tmp_path: Path) -> N
                     assert min(x for x, _ in points) == pytest.approx(expected_colors[color], abs=6)
                 else:
                     assert not points
+
+
+@pytest.mark.parametrize("rotation", [0, 90])
+@pytest.mark.parametrize("case", SIZES, ids=lambda case: case["name"])
+def test_calibrated_outlines_have_their_true_size_on_paper(tmp_path: Path, case: dict, rotation: int) -> None:
+    source, result = tmp_path / "source.pdf", tmp_path / "result.pdf"
+    width, height = case["page_points"] if rotation == 0 else reversed(case["page_points"])
+    with fitz.open() as document:
+        page = document.new_page(width=width, height=height)
+        page.set_rotation(rotation)
+        document.xref_set_key(page.xref, "UserUnit", str(case["user_unit"]))
+        document.save(source)
+    part = [[300, 400], [500, 400], [500, 580], [300, 580]]  # 200 x 180 px
+    sample = {"page_number": 1, "contour_points": [part], "mm_per_px": case["mm_per_px"], "transform": {"rotation_deg": 30, "mirrored": True}}
+    payload = {"overlay_scale": case["overlay_scale"], "drawing_scale": case["drawing_scale"], "samples": [sample]}
+    PdfExportService().export(source, result, payload)
+    with fitz.open(result) as document:
+        page = document[0]
+        points = [item[1] for item in page.get_drawings()[0]["items"]]
+        sides = sorted(points[0].distance_to(points[i]) for i in (1, 3))
+        paper = page.rect.width * 25.4 / 72
+        assert paper == pytest.approx(case["page_points"][0] * case["user_unit"] * 25.4 / 72, abs=0.01)
+        on_paper = [side / page.rect.width * paper for side in sides]
+    assert on_paper == pytest.approx([180 * case["scale"] * paper / 1000, 200 * case["scale"] * paper / 1000], abs=0.02)
+    if case["mm_per_px"] and case["drawing_scale"]:
+        true_mm = [pixels * case["mm_per_px"] * case["drawing_scale"] for pixels in (180, 200)]
+        assert on_paper == pytest.approx(true_mm, abs=0.02)

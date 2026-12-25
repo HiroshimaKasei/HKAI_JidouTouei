@@ -15,6 +15,8 @@ FastAPI app (backend/app/main.py)
     ├── /api/camera => CameraService => IC4 DFK 33UX178
     ├── /api/sam => SamService => PyTorch + official SAM ViT-B
     ├── /api/project => ProjectService + PdfExportService + ContourService
+    ├── /api/daily-check => DailyCheck => CameraService + SamService
+    ├── /api/assistant, /mcp => Assistant => llama-server (own process, graphics card)
     └── / => frontend/dist React SPA (built by Vite)
                      |
                      ├── CameraPanel (live or frozen prompt canvas)
@@ -60,10 +62,12 @@ Changes require `X-Operator-Token`, obtained from `/api/session/claim`. The newe
 ### PDF & Konva
 
 - Current `PdfOverlayPanel.tsx` renders `<Page width={1000}>` and builds a Konva stage over the same render dimensions. Browser viewport uses `viewportPan` and `pdfZoom` (not sample geometry).
-- Accepted contour vertices live in capture pixels; `overlayScale` is a project-level contour scale, while `SampleTransform.tx`, `ty`, `rotationDeg` and `visible` persist per sample.
+- Accepted contour vertices live in capture pixels; `mmPerPx` (`mm_per_px`, 0 = not calibrated) is the size of these pixels in their own capture. `overlayScale` and `drawingScale` belong to the project, while `SampleTransform.tx`, `ty`, `rotationDeg`, `mirrored` and `visible` persist per sample.
+- **Mirror** (`mirrored`): x is reflected about the middle of the contours' bounding box before scale, rotation and translation. Stored contours, masks and the DXF stay as captured. Pressing the button also turns the rotation around and corrects `tx`, so that the outline flips in place on the page. `frontend/src/overlayGeometry.ts` and `PdfExportService` (`drawn_contours`) do the same arithmetic; `frontend/src/test/mirrorCases.json` is checked by the tests of both.
+- **Size** (`drawnScale` in `overlayGeometry.ts`, `drawn_scale` in `PdfExportService`, both checked with `frontend/src/test/sizeCases.json`): when the capture was calibrated and `drawingScale` > 0, display units per pixel are `mm_per_px × drawing_scale × 1000 / paper width in mm`, else `overlayScale`. The paper width includes the page's UserUnit, which pdf.js leaves out of its viewport. Outlines are not drawn until the paper is known. Old projects load with `drawing_scale` 0 and look as before.
 - `SampleStyle`: `color` (HEX), `lineType` `solid|dashed|dash_dot`, `widthMm` (mm). Legacy `transform.color` remains for compatibility.
-- The backend `PdfExportService.DISPLAY_PAGE_WIDTH=1000.0` scales geometry to displayed PDF page width using `page.rect.width / 1000`, then maps the displayed coordinates through the inverse page rotation to PyMuPDF page coordinates. It converts line widths from millimetres to PDF points via `72 / 25.4`. The frontend uses the rendered page width to represent the same line width and dash lengths; the selected contour is visually emphasized. Non-default PDF UserUnit can still affect exported stroke width. This is **not** an independent PDF-native persisted transform or physical calibration.
-- Chain: oriented camera pixels → raw contour and centroid → project `overlayScale` around that centroid → sample rotation and `tx`/`ty` in 1000-wide display coordinates → page-specific display-to-PDF scale and rotation → vector PDF. Viewport zoom and pan affect only display. DXF vertices remain image-derived coordinates, not calibrated dimensions.
+- The backend `PdfExportService.DISPLAY_PAGE_WIDTH=1000.0` scales geometry to displayed PDF page width using `page.rect.width / 1000`, then maps the displayed coordinates through the inverse page rotation to PyMuPDF page coordinates. It converts line widths from millimetres to PDF points via `72 / 25.4`. The frontend uses the rendered page width to represent the same line width and dash lengths; the selected contour is visually emphasized. Non-default PDF UserUnit can still affect exported stroke width. This is **not** an independent PDF-native persisted transform.
+- Chain: oriented camera pixels → raw contour (reflected if `mirrored`) and centroid → the size above around that centroid → sample rotation and `tx`/`ty` in 1000-wide display coordinates → page-specific display-to-PDF scale and rotation → vector PDF. Viewport zoom and pan affect only display. DXF vertices remain image-derived coordinates, not calibrated dimensions.
 - Recenter changes `viewportPan` to bring the transformed contour center into view; it does not change `SampleTransform` or zoom. Cross-page navigation waits for the selected page to render.
 
 When introducing PDF-native coordinates later, plan a **versioned schema migration**; handle CropBox, Rotate, point origins, page-specific dimensions, and old 1000 px placements. Never reinterpret old transforms silently.
@@ -81,7 +85,7 @@ Capture -> SAM prompts (placed automatically or by clicks) -> predict candidates
 
 **Automatic outline** (`auto_outline` in the settings, on by default): `find_part` shrinks the picture to 640 px, fits smooth models of the ground from several rings (a dark frame or a round light field is smooth too), and takes the piece that spans the middle, stands out from the ground directly around it and hardly touches the picture edge. That rough shape only yields up to six points on the part and up to four in its openings, and later decides which SAM mask fits. SAM draws the outline; its largest piece is kept. Outcomes: `found`, `unsure` (poor fit, a second likely shape, or an outline that fades as under a reflection), `at_edge`, `not_found`. The answer is an ordinary prediction, so accepting, correcting by clicks and stale-answer checks work as before.
 
-For new samples, `App.tsx` inherits the previous sample's `tx`, `ty` and `rotationDeg`. Existing `overlayScale` is shared project state. For resegmentation, it uses the selected sample's transform, style and page number. Preserve this during UI refactors.
+For new samples, `App.tsx` inherits the previous sample's `tx`, `ty`, `rotationDeg` and `mirrored`. Existing `overlayScale` is shared project state. For resegmentation, it uses the selected sample's transform, style and page number. Preserve this during UI refactors.
 
 ## 5. Local project data and formats
 
@@ -98,17 +102,23 @@ data/projects/<project_id>/
     contour.dxf                DXF from mask contour extraction
 ```
 
-`data/settings.json` (not part of any project, never committed) holds the settings: `auto_update`, `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`, `auto_outline`, `drawing_source` (`local`/`google`), and the Drive folder IDs with their display paths. A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save from the settings dialog. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
+`data/settings.json` (not part of any project, never committed) holds the settings: `auto_update`, `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`, `auto_outline`, `drawing_source` (`local`/`google`), the Drive folder IDs with their display paths, `assistant_enabled`, `assistant_operate`, `mcp_enabled`, `mcp_operate`, and for the daily check `daily_size_mm` (the side that counts), `daily_other_mm`, `daily_tolerance_mm` and `daily_area` (`x, y, width, height` as parts of the uncropped picture; empty = the middle). A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save on the settings page. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
 
 `data/google/` (never committed) holds `account.json` (OAuth client and refresh token, encrypted with Windows DPAPI for the current Windows user) and `uploads.json` (the upload queue and which Drive file belongs to which project). `project.json` additionally stores `project_name` (the drawing's file name) and `source_drive_file_id`; both are empty in older projects.
 
-`data/calibration/` (never committed) holds `lens.json` (camera matrix, distortion, the views it came from) and `plate.json` (board corners on the plate, crop margin, on/off). Replaced files are kept in `history/`. Coordinates are unrotated camera pixels. Each file records the camera (model and serial number), picture size and source; the plate also records which lens calibration it belongs to. If any of these do not match, captures stay unflattened and the UI says why.
+`data/calibration/` (never committed) holds `lens.json` (camera matrix, distortion, the views it came from) and `plate.json` (board corners on the plate, crop margin, on/off) and `scale.json` (mm per pixel, and the `plate_id` it was measured with, empty without flattening). Replaced files are kept in `history/`. Coordinates are unrotated camera pixels. Each file records the camera (model and serial number), picture size and source; the plate also records which lens calibration it belongs to. If any of these do not match, captures stay unflattened and the UI says why. The scale has to fit the camera, the picture size and the plate reference in use; otherwise `mm_per_px` is 0 for the capture. Rotation and crop do not change it.
 
 **Crop** (`crops` in `data/camera.json`): the last step before preview, capture and SAM, cut out without scaling. It is stored in pixels of the upright, straightened picture together with that picture's size and the plate reference (`plate`) it was chosen with. When either is different, the whole picture is used and the UI says so (`state: problem`). Changing the rotation turns the crop along. Opened images have their own crop, so trying it does not touch the camera's.
 
 Picture path with a plate reference: native frame -> one remap (undistort, plane homography, quarter turn towards the preview orientation, crop to the board outline plus margin) -> preview, capture, SAM. The output keeps the camera's own resolution. `GET /api/camera/frame?raw=true` shows the picture before correction, `?whole=true` the picture before the crop.
 
-File naming is based on the saved `files` references; don't assume every filename above is fixed for older projects. `project.json` stores `schema_version` (default 2 for new saves), selected page, overlay scale, sample page, raw contour geometry and style. `backend/app/routers/project.py:_normalize_payload` supplies compatibility defaults.
+`data/daily_check/history.jsonl` (never committed): one line for each daily check that measured something. Checks of opened pictures are not recorded.
+
+**Reference piece** (`daily_check.py`, for the daily check and for the size calibration): takes the picture without the crop (`whole_picture`), cuts out the frame, lets SAM segment the piece in its middle, and fits a rectangle to the mask. If the mask is no rectangle, the coarse outline of the first look (`auto_outline.find_part`) is tried instead. Each side is then placed on the strongest change of brightness across it, twice, because the mask alone was up to 1 % off. The relation of the sides tells which one is the 10 mm side; more than 5 % off is `wrong_shape`. The daily check multiplies that side by `mm_per_px`, rounds to 0.01 mm and compares it with the tolerance; the other side is shown only. Outcomes: `ok`, `ng`, `measured` (not calibrated), `not_found`, `cut_off`, `wrong_shape`; the last three are no verdict. Today's result counts only as long as sizes, calibration and tolerance are the ones it was made with.
+
+`logs/assistant/` holds the log of llama-server and `<date>.jsonl` with every command an assistant or agent used. `models/assistant/` holds llama.cpp and the language model.
+
+File naming is based on the saved `files` references; don't assume every filename above is fixed for older projects. `project.json` stores `schema_version` (default 2 for new saves), selected page, overlay scale, drawing scale, sample page, mm per pixel of each capture, raw contour geometry and style. `backend/app/routers/project.py:_normalize_payload` supplies compatibility defaults.
 
 The archive is created by `ProjectService.create_archive`, and imported through `ProjectService.import_archive`. It checks member count/uncompressed size, paths, required metadata and SHA-256 checksums, then installs into a new project directory. The UI can upload `.hkai` and browse local projects; an existing project ID is not overwritten.
 
@@ -159,6 +169,12 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 | `GET /api/calibration/board.pdf` | Printable A3 board, the same as in HKAI_AIKENSA |
 | `POST /api/calibration/lens/views`, `/lens/views/remove-last`, `/lens/views/clear`, `/lens/solve`, `/lens/save` | Lens step. Refusals are `ok: false` with a `code` |
 | `POST /api/calibration/plate/detect`, `/plate/preview`, `/plate/save`, `/plate/enabled` | Plate step, same rules. Nothing is used before `/plate/save` |
+| `POST /api/calibration/scale/measure`, `/scale/save` | Size of a pixel from the reference piece, inside `area`. Nothing is used before `/scale/save` |
+| `GET /api/daily-check`, `POST /api/daily-check/measure` | Settings, today's result and history; measure |
+| `GET /api/assistant/status`, `/setup` | State of AI-chan, graphics memory, open question; model and download for the settings |
+| `POST /api/assistant/ask`, `/stop`, `/forget`, `/retry`, `/download`, `/download/cancel` | Question (the answer is a stream of JSON lines), stop, new conversation, start again, model files |
+| `POST /api/assistant/screen`, `/cards/{id}/answer`, `/cards/{id}/finish` | What the page shows now; answer to a question on the screen, and how it ended |
+| `/mcp` | MCP over HTTP for agents on this PC; 404 while it is switched off |
 | `GET /api/drawings?query=` | PDFs under the drawing folder (on this PC or in Drive, by `drawing_source`) matched by relative path (NFKC, case-insensitive); capped, with `truncated` |
 | `GET /api/google` | Sign-in state and account |
 | `POST /api/google/client`, `/connect`, `/connect/cancel`, `/disconnect` | OAuth client file and sign-in |
@@ -180,14 +196,19 @@ Problems with Google are answered as `detail: "google:<code>"`; `googleText.ts` 
 - `ProjectPicker.tsx`: accessible project selection on this PC or, with a results folder set, in Google Drive.
 - `GoogleConnection.tsx`, `DriveFolderField.tsx`: sign-in and folder choice in the settings. `DriveUploadStatus.tsx`: what the server knows about uploads, beside the save state.
 - `GoogleAccount` (sign-in, tokens), `GoogleDrive` (Drive v3 over `httpx`), `DriveLibrary` (listings cached for 60 s), `DriveUploadService` (queue); built together in `google_services.py`.
+- Pages: `App.tsx` keeps `inspection`, `daily` and `settings`. The inspection stays mounted behind the others (`visibility: hidden`), so nothing is loaded or lost again; the live picture pauses and its keys do nothing there.
+- `DailyCheckPage.tsx`, `DailyCheckSection.tsx` (settings), `ScaleSection.tsx` (calibration, step 5), `PieceCloseup.tsx`: the check, its frame and tolerance, the size calibration, and the measured piece.
 - `DrawingPicker.tsx`: server-side search of the drawing folder by part number / file name; opening a drawing starts a new inspection through the same path as Open PDF.
-- `SettingsDialog.tsx`: loads the settings view on open. It owns no workflow state: `App.tsx` keeps the last settings view and decides which open-drawing controls to show.
+- `SettingsPage.tsx`: the settings page with its tabs. Loads the settings view on open, saves all tabs at once, and asks before unsaved changes are dropped. It owns no workflow state: `App.tsx` keeps the last settings view and decides which open-drawing controls to show.
 - `SettingsService`: validation and atomic persistence of `data/settings.json`. `sam_models.py`: the list of selectable models with address, size and SHA-256, and whether each has its package and checkpoint.
 - `ModelDownloads` (`model_download.py`): one background download at a time into `models/<name>.part`, continued with HTTP ranges, renamed only after size and SHA-256 are right. The Settings page polls it; closing the page does not stop it.
 - `CameraSection.tsx`: camera, rotation and picture values. Sends one request at a time while a slider moves; asks before unsaved values are dropped. `CameraSettingsStore` keeps `data/camera.json`.
 - `CropSection.tsx` and `cropMath.ts`: choosing the crop by dragging or typing; pixels of the whole picture throughout.
 - `desktop.ts`: the only place that knows the program window (`window.pywebview`): opens pages in the PC's own browser and sets the question asked before closing.
 - `CalibrationService`: lens solution, plate reference, when it may be applied, and the cached remap. `CameraService` only calls its `flatten` function.
+- `Assistant` (`backend/app/assistant/service.py`, after HKAI_AIKENSA): `gpu.py` reads the card through NVML, `local_ai.py` starts llama-server on a free port of 127.0.0.1 with a random key and ends it with the program, `chat.py` runs the conversation, `commands.py` holds the only things it may do. `numbers.py` holds back sentences with numbers that nobody looked up. Commands of kind `O` put a question on the screen; the page itself then does it, as if the button had been pressed.
+- SAM comes first: while it works, llama-server is frozen (`winproc.py`). Memory is reserved for SAM when the reading memory of the model is chosen, and the assistant closes itself when less than 0.2 GB is free.
+- `AssistantFloat.tsx` keeps AI-chan off everything marked `data-keep-clear` (camera picture, drawing) and off text and buttons. `components/aichan/` draws her in code: outfits, animations, calendar.
 - `SamService.configure`: switching model or device drops the loaded model and every cached embedding (they are model-specific) but keeps registered capture images; the UI discards its active capture after such a change.
 - Backend Pydantic models and TS types must be updated together on schema changes; verify legacy normalization.
 - `PdfExportService`: derived document; should never overwrite `source.pdf`.

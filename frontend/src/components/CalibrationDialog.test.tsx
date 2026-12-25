@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { calibrationAction, getCalibration, getCameraControls, getCameraStatus, setCameraControls, type CalibrationAnswer, type CalibrationStatus } from "../api";
+import { calibrationAction, getCalibration, getCameraControls, getCameraStatus, getCrop, getDailyCheck, setCameraControls, type CalibrationAnswer, type CalibrationStatus, type DailyStatus, type MeasuredScale } from "../api";
 import { CalibrationDialog } from "./CalibrationDialog";
 
 vi.mock("../api", () => ({
@@ -13,6 +13,7 @@ vi.mock("../api", () => ({
   chooseCamera: vi.fn(),
   getCrop: vi.fn().mockResolvedValue({ state: "none", picture: null, crop: null }),
   setCrop: vi.fn(),
+  getDailyCheck: vi.fn().mockRejectedValue(new Error("not needed")),
   getCalibration: vi.fn(),
   calibrationAction: vi.fn(),
   boardPdfUrl: () => "/api/calibration/board.pdf",
@@ -28,7 +29,7 @@ function status(patch: Partial<CalibrationStatus> = {}, views = 0): CalibrationS
     board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
     lens: null, plate: null,
     session: { views, min_views: 8, coverage: [[1, 0], [0, 0]], solved: null },
-    flattening: { state: "none", code: "lens_missing" }, margin_range: [-6, 12], load_error: false,
+    flattening: { state: "none", code: "lens_missing" }, scale: null, scale_use: { state: "none", code: "scale_missing", mm_per_px: 0 }, margin_range: [-6, 12], load_error: false,
     ...patch,
   };
 }
@@ -60,13 +61,43 @@ describe("CalibrationDialog", () => {
     expect(await screen.findByText(/same A3 board as the HKAI_AIKENSA lens calibration/)).toBeInTheDocument();
     expect(screen.getByText("ChArUco 24×16 · DICT_4X4_250")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download the board PDF" })).toHaveAttribute("href", "/api/calibration/board.pdf");
-    expect(screen.getByText(/does not guarantee dimensions in mm/)).toBeInTheDocument();
+    expect(screen.getByText(/does not guarantee the accuracy of dimensions/)).toBeInTheDocument();
     expect(screen.getByText(/The lens, focus or camera was changed/)).toBeInTheDocument();
     expect(screen.getByAltText("Camera picture before correction")).toHaveAttribute("src", "/api/camera/frame?raw=true");
     // The plate comes after the lens.
     expect(screen.getByText("Available after the lens calibration in step 2.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Detect board" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Calculate" })).toBeDisabled();
+  });
+
+  it("calibrates the size of a pixel with the 10 mm side of the reference piece", async () => {
+    const plateChanged = { scale: { created_at: LENS.created_at, source: "camera" as const, mm_per_px: 0.06, side_px: 166.67, size_mm: 10 },
+      scale_use: { state: "problem" as const, code: "plate_changed", mm_per_px: 0 } };
+    vi.mocked(getCalibration).mockResolvedValue(status(plateChanged));
+    vi.mocked(getCrop).mockResolvedValue({ state: "none", picture: [2000, 3000], crop: null });
+    vi.mocked(getDailyCheck).mockResolvedValue({ size_mm: 10, other_size_mm: 9, area: [0.25, 0.25, 0.5, 0.5] } as DailyStatus);
+    const scale: MeasuredScale = { mm_per_px: 0.0499, size_mm: 10, side_px: 200.4, other_px: 170, other_mm: 8.48, other_size_mm: 9, used: "height",
+      closeup: { jpeg: "", size: [10, 10], corners: [[1, 1], [9, 1], [9, 9], [1, 9]] }, warnings: ["scale_uneven"] };
+    act_.mockResolvedValueOnce(answer({ ok: false, code: "cut_off", status: status(plateChanged) }))
+      .mockResolvedValueOnce(answer({ code: "scale_found", scale, status: status(plateChanged) }))
+      .mockResolvedValueOnce(answer({ status: status({ scale_use: { state: "on", code: "", mm_per_px: 0.0499 } }) }));
+    open();
+    const step = within((await screen.findByRole("heading", { name: /Size calibration/ })).closest("section")!);
+    expect(step.getByText(/This value is not in use: The plate reference/)).toBeInTheDocument();
+    expect(await step.findByText(/Lay the reference piece of 9 × 10 mm flat/)).toBeInTheDocument();
+    const measure = await step.findByRole("button", { name: "Measure the piece" });
+    fireEvent.click(measure);
+    expect(await step.findByText(/sticks out of the frame/)).toBeInTheDocument();
+    expect(step.queryByRole("button", { name: "Register this size" })).not.toBeInTheDocument();
+    fireEvent.click(measure);
+    expect(await step.findByText("10 mm ÷ 200.4 px → 1 pixel = 0.0499 mm")).toBeInTheDocument();
+    expect(step.getByText("Check: the 9 mm side comes out as 8.48 mm.")).toBeInTheDocument();
+    expect(step.getByText(/The other side does not come out right/)).toBeInTheDocument();
+    fireEvent.click(step.getByRole("button", { name: "Register this size" }));
+    expect(await step.findByText(/New outlines can be drawn at true size/)).toBeInTheDocument();
+    expect(step.getByText("Done")).toBeInTheDocument();
+    expect(act_.mock.calls).toEqual([["scale/measure", { area: [0.25, 0.25, 0.5, 0.5] }], ["scale/measure", { area: [0.25, 0.25, 0.5, 0.5] }], ["scale/save", {}]]);
+    vi.mocked(getCrop).mockResolvedValue({ state: "none", picture: null, crop: null });
   });
 
   it("tells why a picture was refused", async () => {

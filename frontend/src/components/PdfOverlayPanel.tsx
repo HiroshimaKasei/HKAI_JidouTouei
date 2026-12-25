@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { Document, Page, pdfjs } from "react-pdf";
 import { Group, Layer, Line, Stage } from "react-konva";
 
 import { translate, type Language } from "../i18n";
-import type { SampleData } from "../types/models";
+import { calcCentroid, drawnContours, drawnScale, transformedContourBounds } from "../overlayGeometry";
+import type { SampleData, Sizing } from "../types/models";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -17,7 +19,8 @@ type Props = {
   samples: SampleData[];
   selectedSampleId: string | null;
   setSelectedSampleId: (id: string | null) => void;
-  overlayScale: number;
+  sizing: Sizing;
+  onPages: (pages: Sizing["pages"]) => void;
   onUpdateSample: (sampleId: string, patch: Partial<SampleData["transform"]>) => void;
   onSampleEditStart?: (sampleId: string) => void;
   onSampleEditEnd?: (sampleId: string) => void;
@@ -53,49 +56,6 @@ function dashFor(lineType: SampleData["style"]["lineType"]): number[] {
   return [];
 }
 
-function calcCentroid(sample: SampleData): { x: number; y: number } {
-  const all = [...sample.outerContours, ...sample.holeContours].flat();
-  if (all.length === 0) {
-    return { x: 0, y: 0 };
-  }
-  let sx = 0;
-  let sy = 0;
-  for (const p of all) {
-    sx += p[0];
-    sy += p[1];
-  }
-  return { x: sx / all.length, y: sy / all.length };
-}
-
-export function transformedContourBounds(sample: SampleData, overlayScale: number): { centerX: number; centerY: number } | null {
-  const points = [...sample.outerContours, ...sample.holeContours].flat();
-  if (points.length === 0) {
-    return null;
-  }
-
-  const centroid = calcCentroid(sample);
-  const radians = sample.transform.rotationDeg * (Math.PI / 180);
-  const cosine = Math.cos(radians);
-  const sine = Math.sin(radians);
-  let minX = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-
-  for (const point of points) {
-    const localX = (point[0] - centroid.x) * overlayScale;
-    const localY = (point[1] - centroid.y) * overlayScale;
-    const x = sample.transform.tx + centroid.x + localX * cosine - localY * sine;
-    const y = sample.transform.ty + centroid.y + localX * sine + localY * cosine;
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x);
-    minY = Math.min(minY, y);
-    maxY = Math.max(maxY, y);
-  }
-
-  return { centerX: (minX + maxX) * 0.5, centerY: (minY + maxY) * 0.5 };
-}
-
 export function PdfOverlayPanel({
   headerAction,
   emptyHint,
@@ -105,7 +65,8 @@ export function PdfOverlayPanel({
   samples,
   selectedSampleId,
   setSelectedSampleId,
-  overlayScale,
+  sizing,
+  onPages,
   onUpdateSample,
   onSampleEditStart,
   onSampleEditEnd,
@@ -147,6 +108,7 @@ export function PdfOverlayPanel({
     activeDocument.current = documentRequest;
     fitNewDocument.current = true;
     setNumPages(0);
+    onPages([]);
     setPendingRecenterSampleId(null);
     setRenderedPage(null);
     setPageSize({ width: 1000, height: 1300 });
@@ -185,19 +147,21 @@ export function PdfOverlayPanel({
     [samples, selectedPage]
   );
 
+  const contoursBySample = useMemo(() => new Map(visibleSamples.map((s) => [s.sampleId, drawnContours(s)])), [visibleSamples]);
+
   const centroidBySample = useMemo(() => {
     const map = new Map<string, { x: number; y: number }>();
-    for (const s of visibleSamples) {
-      map.set(s.sampleId, calcCentroid(s));
+    for (const [sampleId, contours] of contoursBySample) {
+      map.set(sampleId, calcCentroid(contours));
     }
     return map;
-  }, [visibleSamples]);
+  }, [contoursBySample]);
 
   const selectedSample = samples.find((sample) => sample.sampleId === selectedSampleId) ?? null;
-  const selectedBounds = selectedSample ? transformedContourBounds(selectedSample, overlayScale) : null;
+  const selectedBounds = selectedSample ? transformedContourBounds(selectedSample, drawnScale(selectedSample, sizing)) : null;
 
   function centerViewportOnSample(sample: SampleData) {
-    const bounds = transformedContourBounds(sample, overlayScale);
+    const bounds = transformedContourBounds(sample, drawnScale(sample, sizing));
     const rect = viewportRef.current?.getBoundingClientRect();
     if (!bounds || !rect) {
       return;
@@ -214,12 +178,26 @@ export function PdfOverlayPanel({
       setPendingRecenterSampleId(null);
       return;
     }
+    if (drawnScale(pendingSample, sizing) <= 0) return; // its size follows with the paper
     centerViewportOnSample(pendingSample);
     setPendingRecenterSampleId(null);
-  }, [pendingRecenterSampleId, renderedPage, pageRequest, selectedPage, samples, overlayScale, pdfZoom]);
+  }, [pendingRecenterSampleId, renderedPage, pageRequest, selectedPage, samples, sizing, pdfZoom]);
 
-  function onDocLoadSuccess(info: { numPages: number }) {
+  // Outlines at true size depend on the paper, also on a page that is not shown.
+  async function readPaper(pdf: PDFDocumentProxy) {
+    const pages = await Promise.all(Array.from({ length: pdf.numPages }, async (_, index) => {
+      const page = await pdf.getPage(index + 1);
+      const { width, height } = page.getViewport({ scale: 1 });
+      // pdf.js leaves the unit of the page out of its viewport; PyMuPDF, which writes result.pdf, does not.
+      const mm = 25.4 / 72 * (page.userUnit || 1);
+      return { width: width * mm, height: height * mm };
+    }));
+    if (activeDocument.current === documentRequest) onPages(pages);
+  }
+
+  function onDocLoadSuccess(info: PDFDocumentProxy) {
     if (activeDocument.current !== documentRequest) return;
+    void readPaper(info).catch(() => undefined);
     setNumPages(info.numPages);
     if (currentPage.current > info.numPages) {
       setSelectedPage(info.numPages);
@@ -402,6 +380,7 @@ export function PdfOverlayPanel({
       <div
         ref={viewportRef}
         className="pdf-viewport"
+        data-keep-clear
         onWheel={onWheel}
         onMouseDown={onViewportMouseDown}
         onMouseMove={onViewportMouseMove}
@@ -439,11 +418,13 @@ export function PdfOverlayPanel({
             <Stage width={stageW} height={stageH} onMouseMove={onStageMouseMove} onMouseUp={onViewportMouseUp}>
               <Layer>
                 {visibleSamples.map((sample) => {
+                  const scale = drawnScale(sample, sizing);
+                  if (scale <= 0) return null;
                   const isSelected = sample.sampleId === selectedSampleId;
                   const displayUnitsPerPoint = 1000 / nativePageWidth;
                   const baseStroke = sample.style.widthMm * 72 / 25.4 * displayUnitsPerPoint;
                   const centroid = centroidBySample.get(sample.sampleId) ?? { x: 0, y: 0 };
-                  const allContours = [...sample.outerContours, ...sample.holeContours];
+                  const allContours = contoursBySample.get(sample.sampleId) ?? [];
 
                   return (
                     <Group
@@ -451,8 +432,8 @@ export function PdfOverlayPanel({
                       x={sample.transform.tx + centroid.x}
                       y={sample.transform.ty + centroid.y}
                       rotation={sample.transform.rotationDeg}
-                      scaleX={overlayScale}
-                      scaleY={overlayScale}
+                      scaleX={scale}
+                      scaleY={scale}
                       listening
                       onMouseDown={(e) => onSampleMouseDown(sample, e.evt as MouseEvent)}
                       onContextMenu={(e) => e.evt.preventDefault()}
@@ -465,9 +446,9 @@ export function PdfOverlayPanel({
                             points={shifted}
                             closed
                             stroke={sample.style.color}
-                            dash={dashFor(sample.style.lineType).map((length) => length * displayUnitsPerPoint / Math.max(overlayScale, 0.01))}
-                            strokeWidth={(isSelected ? baseStroke + 1 : baseStroke) / Math.max(overlayScale, 0.01)}
-                            hitStrokeWidth={10 / Math.max(overlayScale, 0.01)}
+                            dash={dashFor(sample.style.lineType).map((length) => length * displayUnitsPerPoint / scale)}
+                            strokeWidth={(isSelected ? baseStroke + 1 : baseStroke) / scale}
+                            hitStrokeWidth={10 / scale}
                             listening
                           />
                         );

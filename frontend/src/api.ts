@@ -121,7 +121,7 @@ export async function clearTestImage(): Promise<CameraStatus> {
   return res.json();
 }
 
-export async function capture(): Promise<{ capture_id: string; width: number; height: number; mode: string; flattened?: boolean; capture_png_hex: string }> {
+export async function capture(): Promise<{ capture_id: string; width: number; height: number; mode: string; flattened?: boolean; mm_per_px?: number; capture_png_hex: string }> {
   const res = await operatorPost("/api/camera/capture", { method: "POST" });
   if (!res.ok) {
     throw await apiError(res);
@@ -241,6 +241,7 @@ export async function saveProject(
     project_id: string;
     selected_page: number;
     overlay_scale: number;
+    drawing_scale: number;
     samples: SampleData[];
     project_name?: string;
     source_drive_file_id?: string;
@@ -257,12 +258,14 @@ export async function saveProject(
     width: s.width,
     height: s.height,
     prompts: s.prompts,
+    mm_per_px: s.mmPerPx,
     contour_points: s.outerContours,
     hole_points: s.holeContours,
     transform: {
       tx: s.transform.tx,
       ty: s.transform.ty,
       rotation_deg: s.transform.rotationDeg,
+      mirrored: s.transform.mirrored,
       visible: s.transform.visible,
       color: s.transform.color,
     },
@@ -313,6 +316,7 @@ export async function saveProject(
       project_id: payload.project_id,
       selected_page: payload.selected_page,
       overlay_scale: payload.overlay_scale,
+      drawing_scale: payload.drawing_scale,
       samples: metadataSamples,
       project_name: payload.project_name ?? "",
       source_drive_file_id: payload.source_drive_file_id ?? "",
@@ -351,6 +355,7 @@ export async function loadProject(projectId: string): Promise<{
   project_id: string;
   selected_page: number;
   overlay_scale: number;
+  drawing_scale?: number;
   source_pdf_url: string;
   project_name?: string;
   source_drive_file_id?: string;
@@ -361,11 +366,12 @@ export async function loadProject(projectId: string): Promise<{
     page_number?: number;
     width: number;
     height: number;
+    mm_per_px?: number;
     prompts: PromptPoint[];
     contour_points: number[][][];
     hole_points: number[][][];
     files?: { capture?: string; mask?: string; contour_bw?: string };
-    transform: { tx: number; ty: number; rotation_deg: number; visible: boolean; color: string };
+    transform: { tx: number; ty: number; rotation_deg: number; mirrored?: boolean; visible: boolean; color: string };
     style?: { color?: string; line_type?: "solid" | "dashed" | "dash_dot"; width_mm?: number };
   }>;
 }> {
@@ -419,6 +425,15 @@ export type SettingsValues = {
   sam_device: SamDevice;
   auto_outline: boolean;
   auto_update: boolean;
+  assistant_enabled: boolean;
+  assistant_operate: boolean;
+  mcp_enabled: boolean;
+  mcp_operate: boolean;
+  daily_size_mm: number;
+  daily_other_mm: number;
+  daily_tolerance_mm: number;
+  // x, y, width, height as shares of the whole picture; empty = around the middle
+  daily_area: number[];
   drawing_source: "local" | "google";
   // Drive folder IDs. The paths are only for display; the server looks them up itself.
   google_drawings_folder: string;
@@ -587,6 +602,9 @@ export type CalibrationStatus = {
   // Coverage rows and columns match the preview: how many views reached each part of it.
   session: { views: number; min_views: number; coverage: number[][]; solved: CalibrationRecord | null };
   flattening: Flattening;
+  // How many mm one pixel is: what was saved, and whether it is used for the pictures of now (else 0).
+  scale: { created_at: string; source: "camera" | "test"; mm_per_px: number; side_px: number; size_mm: number } | null;
+  scale_use: { state: Flattening["state"]; code: string; mm_per_px: number };
   margin_range: [number, number];
   load_error: boolean;
 };
@@ -609,6 +627,12 @@ export type CalibrationAnswer = {
   status: CalibrationStatus;
   detection?: { count: number; total: number; points: Array<[number, number]> };
   preview?: PlatePreview;
+  scale?: MeasuredScale;
+};
+
+export type MeasuredScale = {
+  mm_per_px: number; size_mm: number; side_px: number; other_px: number; other_mm: number; other_size_mm: number;
+  used: DailyEntry["used"]; closeup: DailyCloseup; warnings: string[];
 };
 
 export async function getCalibration(): Promise<CalibrationStatus> {
@@ -697,4 +721,111 @@ export type DriveOpenResult = "imported" | "same" | "local_newer" | "copy";
 
 export function openDriveProject(fileId: string): Promise<{ project_id: string; result: DriveOpenResult }> {
   return googlePost("/projects/open", JSON.stringify({ file_id: fileId }), { "Content-Type": "application/json" });
+}
+
+// -- 日常点検: the reference piece in front of the camera --
+export type DailyEntry = {
+  // side = the 10 mm side that is judged, other = the 9 mm side; used = whether the judged side is the width or the height
+  at: string; result: "ok" | "ng"; side_mm: number; other_mm: number; side_px: number; other_px: number; used: "width" | "height";
+  size_mm: number; other_size_mm: number; mm_per_px: number; tolerance_mm: number; camera?: string;
+};
+export type DailyStatus = {
+  size_mm: number; other_size_mm: number; mm_per_px: number; tolerance_mm: number;
+  // ready = the scale is calibrated; otherwise scale_problem tells why not (calibrationText.ts)
+  ready: boolean; scale_problem: string; area: number[]; today: DailyEntry | null; history: DailyEntry[];
+};
+export type DailyCloseup = { jpeg: string; size: [number, number]; corners: [number, number][] };
+export type DailyMeasurement = Partial<DailyEntry> & {
+  // "measured" = not judged, because the scale is not calibrated
+  outcome: "ok" | "ng" | "measured" | "not_found" | "cut_off" | "wrong_shape";
+  recorded: boolean; test_picture?: boolean; closeup?: DailyCloseup; status: DailyStatus;
+};
+
+export async function getDailyCheck(): Promise<DailyStatus> {
+  const res = await fetch(apiUrl("/api/daily-check"));
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+export async function measureDailyPiece(): Promise<DailyMeasurement> {
+  const res = await operatorPost("/api/daily-check/measure", { method: "POST" });
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+// -- AI-chan, agents and the graphics card --
+export type Graphics = {
+  name: string; driver: string; total_gb: number; used_gb: number; free_gb: number;
+  // What the assistant took at its start (null = not running), and what this program holds for SAM.
+  assistant_gb: number | null; sam_gb: number;
+};
+export type AssistantCard = {
+  id: string; command: string; agent: string; own: boolean; text: { ja: string; en: string };
+  action: string; args: Record<string, unknown>; left_s: number; total_s: number;
+};
+export type AssistantStatus = {
+  enabled: boolean; operate: boolean; mcp: boolean; state: "off" | "starting" | "ready" | "error"; error: string;
+  graphics: Graphics | null; card: AssistantCard | null; download: ModelDownload | null;
+};
+export type AssistantSetup = AssistantStatus & {
+  model: string; license: string; problem: string; oldest_driver: string; installed: boolean; download_bytes: number; needs_gb: number;
+};
+export type AssistantScreen = {
+  language: string; drawing: string; project_id: string; page: number; unsaved_changes: boolean; captured: boolean;
+  outline_waits_for_a_person: boolean; message: string;
+  samples: { id: string; page: number; shown: boolean; selected: boolean; x: number; y: number; rotation_degrees: number; mirrored: boolean }[];
+};
+export type AssistantEvent =
+  | { type: "text"; text: string } | { type: "clear" } | { type: "state"; state: string } | { type: "looked_up"; command: string }
+  | { type: "operated"; command: string; result: string } | { type: "button"; page: string } | { type: "stopped" } | { type: "error" }
+  | { type: "done"; empty: boolean; held_back: number };
+
+const asJson = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+async function assistantPost<T>(path: string, body: unknown = {}): Promise<T> {
+  const res = await operatorPost(`/api/assistant/${path}`, asJson(body));
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+async function assistantGet<T>(path: string): Promise<T> {
+  const res = await fetch(apiUrl(`/api/assistant/${path}`));
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+export const getAssistantStatus = () => assistantGet<AssistantStatus>("status");
+export const getAssistantSetup = () => assistantGet<AssistantSetup>("setup");
+export const downloadAssistant = () => assistantPost<AssistantSetup>("download");
+export const cancelAssistantDownload = () => assistantPost<AssistantSetup>("download/cancel");
+export const retryAssistant = () => assistantPost<AssistantStatus>("retry");
+export const stopAssistant = () => assistantPost<unknown>("stop");
+export const forgetAssistant = (conversation: string) => assistantPost<unknown>("forget", { conversation });
+export const answerAssistantCard = async (id: string, yes: boolean) => (await assistantPost<{ accepted: boolean }>(`cards/${id}/answer`, { yes })).accepted;
+export const finishAssistantCard = (id: string, ok: boolean, message: string) => assistantPost<unknown>(`cards/${id}/finish`, { ok, message: message.slice(0, 500) });
+
+// Sent every few seconds. It never takes the program over from a newer window, as a click would: then it only reads.
+export async function reportScreen(screen: AssistantScreen): Promise<AssistantStatus> {
+  if (!operatorToken) await claimSession();
+  const init = asJson(screen);
+  const res = await fetch(apiUrl("/api/assistant/screen"), { ...init, headers: { "Content-Type": "application/json", [OPERATOR_TOKEN_HEADER]: operatorToken } });
+  if (res.status === 423) return getAssistantStatus();
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+export async function askAssistant(body: { conversation: string; question: string; language: string }, signal: AbortSignal,
+                                   onEvent: (event: AssistantEvent) => void): Promise<void> {
+  const res = await operatorPost("/api/assistant/ask", { ...asJson(body), signal });
+  if (!res.ok || !res.body) throw await apiError(res);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (rest + decoder.decode(value, { stream: true })).split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) if (line) onEvent(JSON.parse(line) as AssistantEvent);
+  }
 }

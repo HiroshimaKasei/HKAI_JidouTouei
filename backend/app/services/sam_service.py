@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -49,6 +51,9 @@ class SamService:
         self._lock = threading.RLock()
         self._last_prepare_ms: float | None = None
         self._last_predict_ms: float | None = None
+        # Set by app.state: another program part shares the graphics card and steps aside while SAM uses it.
+        self.graphics_turn: Callable[[], AbstractContextManager[None]] = nullcontext
+        self.make_room: Callable[[], bool] = lambda: False
         # Without an explicit device the SAM_DEVICE environment variable decides.
         self._configure_device(device if device is not None else os.getenv("SAM_DEVICE", "auto"))
 
@@ -136,6 +141,18 @@ class SamService:
             "last_prepare_ms": self._last_prepare_ms,
             "last_predict_ms": self._last_predict_ms,
         }
+
+    def _on_graphics(self, work: Callable[[], Any]) -> Any:
+        if self._device != "cuda":
+            return work()
+        with self.graphics_turn():
+            try:
+                return work()
+            except torch.cuda.OutOfMemoryError:
+                if not self.make_room():
+                    raise
+                torch.cuda.empty_cache()
+                return work()
 
     def _ensure_available(self) -> None:
         if not self._available:
@@ -267,7 +284,7 @@ class SamService:
     def prepare_embedding(self, capture_id: str) -> None:
         with self._lock:
             t0 = time.perf_counter()
-            self._load_model()
+            self._on_graphics(self._load_model)
             state = self._states.get(capture_id)
             if state is None:
                 raise KeyError("Unknown capture_id")
@@ -277,7 +294,7 @@ class SamService:
                 return
             image_rgb = cv2.cvtColor(state.image_bgr, cv2.COLOR_BGR2RGB)
             with torch.inference_mode():
-                self._predictor.set_image(image_rgb)
+                self._on_graphics(lambda: self._predictor.set_image(image_rgb))
             state.embedding = self._snapshot_embedding()
             self._last_prepare_ms = (time.perf_counter() - t0) * 1000.0
             if self._runtime_state != "error":
@@ -341,11 +358,11 @@ class SamService:
             self._runtime_state = "processing"
             self._restore_embedding(state.embedding)
             with torch.inference_mode():
-                masks, scores, _ = self._predictor.predict(
+                masks, scores, _ = self._on_graphics(lambda: self._predictor.predict(
                     point_coords=point_arr,
                     point_labels=label_arr,
                     multimask_output=True,
-                )
+                ))
             # SAM 1 returns boolean masks, SAM 2 returns 0.0/1.0 floats.
             masks = np.asarray(masks) > 0
             scores = np.asarray(scores)

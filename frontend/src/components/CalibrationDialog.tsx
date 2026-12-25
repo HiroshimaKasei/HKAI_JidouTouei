@@ -16,6 +16,7 @@ import { translate, type Language, type TranslationKey } from "../i18n";
 import type { CameraStatus } from "../types/models";
 import { CameraSection } from "./CameraSection";
 import { CropSection } from "./CropSection";
+import { ScaleSection } from "./ScaleSection";
 
 type Props = {
   language: Language;
@@ -201,6 +202,7 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
   const plate = status?.plate ?? null;
   const plateProblem = status?.flattening.state === "problem" ? flatteningProblem(language, status.flattening.code) : "";
   const plateNeeded = Boolean(lens) && (!plate || status?.flattening.code === "lens_changed");
+  const pictureRevision = `${camera?.camera_serial}/${camera?.mode}/${camera?.orientation_deg}/${status?.flattening.state}/${plate?.id}`;
   // Not before the board is used: the tint would hide the colours that are adjusted above.
   const showCoverage = Boolean(session && (auto || session.views > 0));
   const [minMargin, maxMargin] = status?.margin_range ?? [0, 0];
@@ -341,7 +343,9 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
                   ) : null}
                 </section>
 
-                <CropSection language={language} revision={`${camera?.camera_serial}/${camera?.mode}/${camera?.orientation_deg}/${status.flattening.state}/${plate?.id}`} />
+                <CropSection language={language} revision={pictureRevision} />
+
+                <ScaleSection language={language} status={status} revision={pictureRevision} disabled={busy || auto} onStatus={setStatus} />
 
                 <section className="cal-step" aria-labelledby="cal-again">
                   <h3 id="cal-again">{t("calAgain")}</h3>

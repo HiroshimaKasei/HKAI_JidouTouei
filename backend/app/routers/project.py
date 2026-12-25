@@ -289,6 +289,7 @@ def load_project(project_id: str) -> LoadProjectWithReservedSamples:
         project_id=project_id,
         selected_page=payload.get("selected_page", 1),
         overlay_scale=payload.get("overlay_scale", 1.0),
+        drawing_scale=payload.get("drawing_scale", 0.0),
         source_pdf_url=f"/api/project/{project_id}/source.pdf",
         samples=payload.get("samples", []),
         project_name=payload.get("project_name", ""),

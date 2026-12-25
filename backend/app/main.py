@@ -4,9 +4,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
 
 from app.config import FRONTEND_DIST_DIR
-from app.routers import calibration, camera, drawings, google, health, project, sam, session, settings, system
+from app.routers import assistant, calibration, camera, daily_check, drawings, google, health, project, sam, session, settings, system
 from app import state as app_state
 from app.state import camera_service
 
@@ -39,9 +40,21 @@ app.include_router(sam.router)
 app.include_router(project.router)
 app.include_router(settings.router)
 app.include_router(calibration.router)
+app.include_router(daily_check.router)
 app.include_router(drawings.router)
 app.include_router(google.router)
 app.include_router(system.router)
+app.include_router(assistant.router)
+
+
+class Mcp:
+    """For agents on this PC; switched off unless somebody turns it on in Settings."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        await app_state.assistant.mcp(scope, receive, send)
+
+
+app.router.routes.append(Route("/mcp", Mcp(), methods=["GET", "POST", "DELETE"]))
 
 
 if FRONTEND_DIST_DIR.exists():
@@ -87,9 +100,12 @@ def spa_fallback(full_path: str) -> FileResponse:
 def on_startup() -> None:
     # Uploads that were still waiting when the program was closed.
     app_state.google.uploads.start()
+    app_state.assistant.start()
 
 
 @app.on_event("shutdown")
-def on_shutdown() -> None:
+async def on_shutdown() -> None:
+    await app_state.assistant.mcp.stop()
+    app_state.assistant.close()
     app_state.google.uploads.stop()
     camera_service.shutdown()

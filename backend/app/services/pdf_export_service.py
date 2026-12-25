@@ -25,6 +25,24 @@ class PdfExportService:
             return "[10 4 2 4] 0"
         return None
 
+    @staticmethod
+    def drawn_contours(sample: dict[str, Any]) -> list[list[list[float]]]:
+        """Contours as they are drawn, mirrored by the same rule as drawnContours in overlayGeometry.ts."""
+        contours = [*sample.get("contour_points", []), *sample.get("hole_points", [])]
+        xs = [float(point[0]) for contour in contours for point in contour]
+        if not xs or not sample.get("transform", {}).get("mirrored", False):
+            return contours
+        both_edges = min(xs) + max(xs)
+        return [[[both_edges - float(point[0]), float(point[1])] for point in contour] for contour in contours]
+
+    @classmethod
+    def drawn_scale(cls, sample: dict[str, Any], payload: dict[str, Any], page_width_mm: float) -> float:
+        """Display units per pixel of the outline, by the same rule as drawnScale in overlayGeometry.ts."""
+        mm_per_px, drawing_scale = float(sample.get("mm_per_px") or 0), float(payload.get("drawing_scale") or 0)
+        if mm_per_px > 0 and drawing_scale > 0:
+            return mm_per_px * drawing_scale * cls.DISPLAY_PAGE_WIDTH / page_width_mm
+        return float(payload.get("overlay_scale", 1.0))
+
     def export(self, source_pdf: Path, result_pdf: Path, payload: dict[str, Any]) -> None:
         document = fitz.open(source_pdf)
         try:
@@ -40,14 +58,14 @@ class PdfExportService:
                 tx = float(transform.get("tx", 0.0))
                 ty = float(transform.get("ty", 0.0))
                 rotation = math.radians(float(transform.get("rotation_deg", 0.0)))
-                scale = float(payload.get("overlay_scale", 1.0))
-                contours = [*sample.get("contour_points", []), *sample.get("hole_points", [])]
+                contours = self.drawn_contours(sample)
                 all_points = [point for contour in contours for point in contour]
                 if not all_points:
                     continue
                 cx = sum(float(point[0]) for point in all_points) / len(all_points)
                 cy = sum(float(point[1]) for point in all_points) / len(all_points)
                 page_rect = page.rect
+                scale = self.drawn_scale(sample, payload, page_rect.width * 25.4 / 72)
                 page_scale = page_rect.width / self.DISPLAY_PAGE_WIDTH
                 page_rotation = page.rotation
                 page_matrix = page.rotation_matrix

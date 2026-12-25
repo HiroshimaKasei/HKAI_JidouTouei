@@ -10,6 +10,8 @@ type Props = {
   headerAction?: React.ReactNode;
   frozenImageHex: string;
   frozenSize: { width: number; height: number } | null;
+  // Another page is open: no pictures are fetched.
+  paused?: boolean;
   promptPoints: PromptPoint[];
   maskHex: string;
   cameraStatus: CameraStatus | null;
@@ -33,6 +35,7 @@ export function CameraPanel({
   headerAction,
   frozenImageHex,
   frozenSize,
+  paused = false,
   promptPoints,
   maskHex,
   cameraStatus,
@@ -54,12 +57,12 @@ export function CameraPanel({
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (!frozenImageHex) {
+      if (!frozenImageHex && !paused) {
         setLiveSrc(frameUrl());
       }
     }, 300);
     return () => window.clearInterval(id);
-  }, [frozenImageHex]);
+  }, [frozenImageHex, paused]);
 
   useEffect(() => {
     if (!wrapperRef.current) {
@@ -217,6 +220,7 @@ export function CameraPanel({
       <div
         ref={wrapperRef}
         className="camera-canvas"
+        data-keep-clear
         onMouseDown={onMouseDown}
         onContextMenu={(e) => e.preventDefault()}
         style={{ aspectRatio: `${displaySize.width} / ${displaySize.height}` }}

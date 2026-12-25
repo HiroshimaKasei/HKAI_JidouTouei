@@ -2,8 +2,10 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PdfOverlayPanel, transformedContourBounds } from "./PdfOverlayPanel";
-import type { SampleData } from "../types/models";
+import { PdfOverlayPanel } from "./PdfOverlayPanel";
+import { transformedContourBounds } from "../overlayGeometry";
+import mirrorCases from "../test/mirrorCases.json";
+import type { SampleData, Sizing } from "../types/models";
 
 const pdfMock = vi.hoisted(() => ({
   manual: false,
@@ -33,11 +35,11 @@ vi.mock("react-pdf", () => {
 });
 
 vi.mock("react-konva", () => ({
-  Group: ({ children, onMouseDown }: { children: React.ReactNode; onMouseDown: (event: { evt: MouseEvent }) => void }) =>
-    <div data-testid="sample" onMouseDown={(event) => onMouseDown({ evt: event.nativeEvent })}>{children}</div>,
+  Group: ({ children, onMouseDown, x, y, rotation, scaleX, scaleY }: { children: React.ReactNode; onMouseDown: (event: { evt: MouseEvent }) => void; x: number; y: number; rotation: number; scaleX: number; scaleY: number }) =>
+    <div data-testid="sample" data-placement={JSON.stringify({ x, y, rotation, scaleX, scaleY })} onMouseDown={(event) => onMouseDown({ evt: event.nativeEvent })}>{children}</div>,
   Layer: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  Line: ({ strokeWidth, dash }: { strokeWidth: number; dash: number[] }) =>
-    <div data-testid="line" data-stroke-width={strokeWidth} data-dash={dash.join(",")} />,
+  Line: ({ strokeWidth, dash, points }: { strokeWidth: number; dash: number[]; points: number[] }) =>
+    <div data-testid="line" data-points={JSON.stringify(points)} data-stroke-width={strokeWidth} data-dash={dash.join(",")} />,
   Stage: ({ children, width, height, onMouseMove, onMouseUp }: { children: React.ReactNode; width: number; height: number; onMouseMove: (event: { evt: MouseEvent }) => void; onMouseUp: () => void }) =>
     <div data-testid="stage" data-width={width} data-height={height} onMouseMove={(event) => onMouseMove({ evt: event.nativeEvent })} onMouseUp={onMouseUp}>{children}</div>,
 }));
@@ -51,6 +53,8 @@ beforeEach(() => {
 function renderPage(index: number, width: number, height: number) {
   act(() => pdfMock.pages[index].render({ getViewport: () => ({ width, height }) }));
 }
+
+const sizing = (overlayScale: number, patch: Partial<Sizing> = {}): Sizing => ({ overlayScale, drawingScale: 0, pages: [], ...patch });
 
 function setViewportSize() {
   const viewport = document.querySelector(".pdf-viewport") as HTMLElement;
@@ -66,20 +70,42 @@ function sample(patch: Partial<SampleData> = {}): SampleData {
     width: 20,
     height: 10,
     prompts: [],
+    mmPerPx: 0,
     outerContours: [[[0, 0], [20, 0], [20, 10], [0, 10]]],
     holeContours: [],
-    transform: { tx: 100, ty: 200, rotationDeg: 90, visible: true, color: "#ff5500" },
+    transform: { tx: 100, ty: 200, rotationDeg: 90, mirrored: false, visible: true, color: "#ff5500" },
     style: { color: "#ff5500", lineType: "solid", widthMm: 0.35 },
     ...patch,
   };
 }
 
 describe("PdfOverlayPanel recentering", () => {
+  it("draws calibrated outlines at true size and leaves them out until the paper is known", async () => {
+    const scaled = sample({ pageNumber: 1, mmPerPx: 0.05 });
+    const plain = sample({ sampleId: "002", pageNumber: 1 });
+    const onPages = vi.fn();
+    const props = { pdfSource: "drawing.pdf", selectedPage: 1, setSelectedPage: vi.fn(), samples: [scaled, plain], selectedSampleId: null,
+      setSelectedSampleId: vi.fn(), onPages, onUpdateSample: vi.fn(), language: "en" as const };
+    const { rerender } = render(<PdfOverlayPanel {...props} sizing={sizing(1.5, { drawingScale: 5 })} />);
+    const scales = () => screen.getAllByTestId("sample").map((group) => JSON.parse(group.getAttribute("data-placement")!).scaleX);
+    expect(scales()).toEqual([1.5]);
+    // An A4 sheet, and one whose unit is twice a point.
+    const paper = [1, 2].map((userUnit) => ({ userUnit, getViewport: () => ({ width: 595.2756, height: 841.8898 }) }));
+    const pdf = { numPages: 2, getPage: async (number: number) => paper[number - 1] };
+    await act(async () => pdfMock.documents[0].load(pdf));
+    expect(onPages.mock.calls[0]).toEqual([[]]);
+    const pages = onPages.mock.calls[1][0] as Sizing["pages"];
+    expect(pages.map((page) => [page.width, page.height].map(Math.round))).toEqual([[210, 297], [420, 594]]);
+    rerender(<PdfOverlayPanel {...props} sizing={sizing(1.5, { drawingScale: 5, pages })} />);
+    expect(scales()[0]).toBeCloseTo(0.05 * 5 * 1000 / 210, 4);
+    expect(scales()[1]).toBe(1.5);
+  });
+
   it("uses the PDF page width to match exported line widths and dashes", () => {
     pdfMock.manual = true;
     const styled = sample({ pageNumber: 1, style: { color: "#ff5500", lineType: "dashed", widthMm: 0.5 } });
     render(<PdfOverlayPanel pdfSource="drawing.pdf" selectedPage={1} setSelectedPage={vi.fn()} samples={[styled]}
-      selectedSampleId={null} setSelectedSampleId={vi.fn()} overlayScale={2} onUpdateSample={vi.fn()} language="en" />);
+      selectedSampleId={null} setSelectedSampleId={vi.fn()} sizing={sizing(2)} onPages={vi.fn()} onUpdateSample={vi.fn()} language="en" />);
     renderPage(0, 500, 700);
     const line = screen.getByTestId("line");
     expect(Number(line.getAttribute("data-stroke-width")) * 2 * 500 / 1000).toBeCloseTo(0.5 * 72 / 25.4);
@@ -93,7 +119,7 @@ describe("PdfOverlayPanel recentering", () => {
   describe("PDF viewport and asynchronous rendering", () => {
     it("replaces idle drawing guidance with overlay controls even for a sample without a PDF", () => {
       const props = { pdfSource: null, selectedPage: 1, setSelectedPage: vi.fn(), selectedSampleId: null,
-        setSelectedSampleId: vi.fn(), overlayScale: 1, onUpdateSample: vi.fn(), language: "en" as const };
+        setSelectedSampleId: vi.fn(), sizing: sizing(1), onPages: vi.fn(), onUpdateSample: vi.fn(), language: "en" as const };
       const { rerender } = render(<PdfOverlayPanel {...props} samples={[]} />);
       expect(screen.getByText(/Choose Open PDF/)).toBeVisible();
       expect(screen.queryByRole("button", { name: "Recenter Contour" })).not.toBeInTheDocument();
@@ -109,7 +135,7 @@ describe("PdfOverlayPanel recentering", () => {
       const onUpdateSample = vi.fn();
       const props = {
         selectedPage: 1, setSelectedPage: vi.fn(), samples: [selected], selectedSampleId: selected.sampleId,
-        setSelectedSampleId: vi.fn(), overlayScale: 1, onUpdateSample, language: "en" as const,
+        setSelectedSampleId: vi.fn(), sizing: sizing(1), onPages: vi.fn(), onUpdateSample, language: "en" as const,
       };
       const { rerender } = render(<PdfOverlayPanel {...props} pdfSource="portrait.pdf" />);
       const viewport = setViewportSize();
@@ -138,7 +164,7 @@ describe("PdfOverlayPanel recentering", () => {
       const setSelectedPage = vi.fn();
       const props = {
         pdfSource: "a.pdf", selectedPage: 1, setSelectedPage, samples: [] as SampleData[], selectedSampleId: null,
-        setSelectedSampleId: vi.fn(), overlayScale: 1, onUpdateSample: vi.fn(), language: "en" as const,
+        setSelectedSampleId: vi.fn(), sizing: sizing(1), onPages: vi.fn(), onUpdateSample: vi.fn(), language: "en" as const,
       };
       const { rerender } = render(<PdfOverlayPanel {...props} />);
       setViewportSize();
@@ -167,7 +193,7 @@ describe("PdfOverlayPanel recentering", () => {
       const setSelectedPage = vi.fn();
       const props = {
         pdfSource: "a.pdf", selectedPage: 1, setSelectedPage, samples: [] as SampleData[], selectedSampleId: null,
-        setSelectedSampleId: vi.fn(), overlayScale: 1, onUpdateSample: vi.fn(), language: "en" as const,
+        setSelectedSampleId: vi.fn(), sizing: sizing(1), onPages: vi.fn(), onUpdateSample: vi.fn(), language: "en" as const,
       };
       const { rerender } = render(<PdfOverlayPanel {...props} />);
       rerender(<PdfOverlayPanel {...props} selectedPage={3} />);
@@ -180,7 +206,7 @@ describe("PdfOverlayPanel recentering", () => {
       const selected = sample({ pageNumber: 1 });
       const props = {
         pdfSource: "a.pdf", selectedPage: 1, setSelectedPage: vi.fn(), samples: [selected], selectedSampleId: selected.sampleId,
-        setSelectedSampleId: vi.fn(), overlayScale: 1, onUpdateSample: vi.fn(), language: "en" as const,
+        setSelectedSampleId: vi.fn(), sizing: sizing(1), onPages: vi.fn(), onUpdateSample: vi.fn(), language: "en" as const,
       };
       const { rerender } = render(<PdfOverlayPanel {...props} />);
       setViewportSize();
@@ -198,7 +224,7 @@ describe("PdfOverlayPanel recentering", () => {
     it("preserves deliberate zoom before a new document finishes rendering", () => {
       pdfMock.manual = true;
       render(<PdfOverlayPanel pdfSource="a.pdf" selectedPage={1} setSelectedPage={vi.fn()} samples={[]}
-        selectedSampleId={null} setSelectedSampleId={vi.fn()} overlayScale={1} onUpdateSample={vi.fn()} language="en" />);
+        selectedSampleId={null} setSelectedSampleId={vi.fn()} sizing={sizing(1)} onPages={vi.fn()} onUpdateSample={vi.fn()} language="en" />);
       const viewport = setViewportSize();
       fireEvent.wheel(viewport, { deltaY: -100, clientX: 0, clientY: 0 });
       renderPage(0, 1000, 1500);
@@ -209,7 +235,7 @@ describe("PdfOverlayPanel recentering", () => {
       pdfMock.manual = true;
       const props = {
         selectedPage: 1, setSelectedPage: vi.fn(), samples: [] as SampleData[], selectedSampleId: null,
-        setSelectedSampleId: vi.fn(), overlayScale: 1, onUpdateSample: vi.fn(), language: "en" as const,
+        setSelectedSampleId: vi.fn(), sizing: sizing(1), onPages: vi.fn(), onUpdateSample: vi.fn(), language: "en" as const,
       };
       const { rerender } = render(<PdfOverlayPanel {...props} pdfSource="a.pdf" />);
       setViewportSize();
@@ -225,7 +251,7 @@ describe("PdfOverlayPanel recentering", () => {
       const selected = sample();
       const props = {
         selectedPage: 1, setSelectedPage: vi.fn(), samples: [selected], selectedSampleId: selected.sampleId,
-        setSelectedSampleId: vi.fn(), overlayScale: 1, onUpdateSample: vi.fn(), language: "en" as const,
+        setSelectedSampleId: vi.fn(), sizing: sizing(1), onPages: vi.fn(), onUpdateSample: vi.fn(), language: "en" as const,
       };
       const { rerender } = render(<PdfOverlayPanel {...props} pdfSource="a.pdf" />);
       setViewportSize();
@@ -245,7 +271,7 @@ describe("PdfOverlayPanel recentering", () => {
       const end = vi.fn();
       const update = vi.fn();
       render(<PdfOverlayPanel pdfSource="a.pdf" selectedPage={1} setSelectedPage={vi.fn()} samples={[selected]}
-        selectedSampleId={selected.sampleId} setSelectedSampleId={vi.fn()} overlayScale={1} onUpdateSample={update}
+        selectedSampleId={selected.sampleId} setSelectedSampleId={vi.fn()} sizing={sizing(1)} onPages={vi.fn()} onUpdateSample={update}
         onSampleEditStart={start} onSampleEditEnd={end} language="en" />);
       const viewport = setViewportSize();
       const group = screen.getByTestId("sample");
@@ -287,7 +313,7 @@ describe("PdfOverlayPanel recentering", () => {
       const end = vi.fn();
       const props = {
         pdfSource: "a.pdf", selectedPage: 1, setSelectedPage: vi.fn(), samples: [selected], selectedSampleId: selected.sampleId,
-        setSelectedSampleId: vi.fn(), overlayScale: 1, onUpdateSample: vi.fn(), onSampleEditStart: start,
+        setSelectedSampleId: vi.fn(), sizing: sizing(1), onPages: vi.fn(), onUpdateSample: vi.fn(), onSampleEditStart: start,
         onSampleEditEnd: end, language: "en" as const,
       };
       const { rerender, unmount } = render(<PdfOverlayPanel {...props} />);
@@ -302,8 +328,72 @@ describe("PdfOverlayPanel recentering", () => {
     });
   });
 
+  describe("mirrored samples", () => {
+    const flat = { tx: 100, ty: 200, rotationDeg: 0, mirrored: true, visible: true, color: "#ff5500" };
+    // Corner average (20, 10), box 0..60: mirrored, the average is at (40, 10).
+    const wedge = [[[0, 0], [60, 0], [0, 30], [20, 10]]];
+
+    // The points on the page as Konva draws them: scaled, turned, then moved.
+    function pagePoints() {
+      const { x, y, rotation, scaleX, scaleY } = JSON.parse(screen.getByTestId("sample").getAttribute("data-placement")!);
+      const [cosine, sine] = [Math.cos(rotation * Math.PI / 180), Math.sin(rotation * Math.PI / 180)];
+      return screen.getAllByTestId("line").map((line) => {
+        const flatPoints = JSON.parse(line.getAttribute("data-points")!) as number[];
+        return Array.from({ length: flatPoints.length / 2 }, (_, i) => {
+          const [px, py] = [flatPoints[i * 2] * scaleX, flatPoints[i * 2 + 1] * scaleY];
+          return [x + px * cosine - py * sine, y + px * sine + py * cosine];
+        });
+      });
+    }
+
+    // test_mirrored_outline_matches_the_screen checks result.pdf against the same numbers.
+    it.each(mirrorCases.cases)("draws outline and hole flipped at $after.rotation_deg degrees and scale $overlay_scale", ({ overlay_scale, after, drawn }) => {
+      const mirrored = sample({
+        pageNumber: 1, outerContours: mirrorCases.contour_points, holeContours: mirrorCases.hole_points,
+        transform: { ...flat, tx: after.tx, ty: after.ty, rotationDeg: after.rotation_deg },
+      });
+      render(<PdfOverlayPanel pdfSource="a.pdf" selectedPage={1} setSelectedPage={vi.fn()} samples={[mirrored]}
+        selectedSampleId={null} setSelectedSampleId={vi.fn()} sizing={sizing(overlay_scale)} onPages={vi.fn()} onUpdateSample={vi.fn()} language="en" />);
+      const points = pagePoints();
+      expect(points.map((contour) => contour.length)).toEqual(drawn.map((contour) => contour.length));
+      points.flat(2).forEach((value, index) => expect(value).toBeCloseTo(drawn.flat(2)[index], 6));
+    });
+
+    it("follow the mouse when dragged and turn around their own middle", () => {
+      const update = vi.fn();
+      const mirrored = sample({ pageNumber: 1, outerContours: wedge, transform: flat });
+      render(<PdfOverlayPanel pdfSource="a.pdf" selectedPage={1} setSelectedPage={vi.fn()} samples={[mirrored]}
+        selectedSampleId="001" setSelectedSampleId={vi.fn()} sizing={sizing(1)} onPages={vi.fn()} onUpdateSample={update} language="en" />);
+      setViewportSize();
+      const group = screen.getByTestId("sample");
+      fireEvent.mouseDown(group, { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.mouseMove(screen.getByTestId("stage"), { clientX: 25, clientY: 4 });
+      expect(update).toHaveBeenLastCalledWith("001", { tx: 115, ty: 194 });
+      fireEvent.mouseUp(window);
+      // From right of the middle at (140, 210) to below it: a quarter turn clockwise on the page.
+      fireEvent.mouseDown(group, { button: 2, clientX: 150, clientY: 210 });
+      fireEvent.mouseMove(screen.getByTestId("stage"), { clientX: 140, clientY: 220 });
+      expect(update).toHaveBeenLastCalledWith("001", { rotationDeg: 90 });
+    });
+
+    it("are recentered by moving the view only", () => {
+      const update = vi.fn();
+      const mirrored = sample({ pageNumber: 1, outerContours: wedge, transform: { ...flat, rotationDeg: 90 } });
+      render(<PdfOverlayPanel pdfSource="a.pdf" selectedPage={1} setSelectedPage={vi.fn()} samples={[mirrored]}
+        selectedSampleId="001" setSelectedSampleId={vi.fn()} sizing={sizing(1)} onPages={vi.fn()} onUpdateSample={update} language="en" />);
+      setViewportSize();
+      fireEvent.click(screen.getByRole("button", { name: "Recenter Contour" }));
+      const points = pagePoints().flat();
+      const middle = [0, 1].map((axis) => (Math.min(...points.map((p) => p[axis])) + Math.max(...points.map((p) => p[axis]))) / 2);
+      expect(middle[0]).toBeCloseTo(135);
+      expect(middle[1]).toBeCloseTo(200);
+      expect(document.querySelector(".pdf-layer-stack")).toHaveStyle({ transform: "translate(265px, 100px) scale(1)" });
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
   it("pans to the selected contour without changing persisted geometry or zoom", async () => {
-    const selected = sample({ pageNumber: 1, transform: { tx: 500, ty: 600, rotationDeg: 0, visible: true, color: "#ff5500" } });
+    const selected = sample({ pageNumber: 1, transform: { tx: 500, ty: 600, rotationDeg: 0, mirrored: false, visible: true, color: "#ff5500" } });
     const onUpdateSample = vi.fn();
     render(
       <PdfOverlayPanel
@@ -313,7 +403,7 @@ describe("PdfOverlayPanel recentering", () => {
         samples={[selected]}
         selectedSampleId={selected.sampleId}
         setSelectedSampleId={vi.fn()}
-        overlayScale={2}
+        sizing={sizing(2)} onPages={vi.fn()}
         onUpdateSample={onUpdateSample}
         language="en"
       />
@@ -327,7 +417,7 @@ describe("PdfOverlayPanel recentering", () => {
 
     expect(document.querySelector(".pdf-layer-stack")).toHaveStyle({ transform: "translate(-161px, -365.5px) scale(1.1)" });
     expect(onUpdateSample).not.toHaveBeenCalled();
-    expect(selected.transform).toEqual({ tx: 500, ty: 600, rotationDeg: 0, visible: true, color: "#ff5500" });
+    expect(selected.transform).toEqual({ tx: 500, ty: 600, rotationDeg: 0, mirrored: false, visible: true, color: "#ff5500" });
   });
 
   it("pans after the selected sample's page is rendered", async () => {
@@ -337,7 +427,7 @@ describe("PdfOverlayPanel recentering", () => {
     function Wrapper() {
       const [page, setPage] = useState(1);
       return <PdfOverlayPanel pdfSource={pdf} selectedPage={page} setSelectedPage={setPage}
-        samples={[selected]} selectedSampleId={selected.sampleId} setSelectedSampleId={vi.fn()} overlayScale={1}
+        samples={[selected]} selectedSampleId={selected.sampleId} setSelectedSampleId={vi.fn()} sizing={sizing(1)} onPages={vi.fn()}
         onUpdateSample={onUpdateSample} language="en" />;
     }
     render(<Wrapper />);
@@ -359,7 +449,7 @@ describe("PdfOverlayPanel recentering", () => {
         samples={[selected]}
         selectedSampleId={selected.sampleId}
         setSelectedSampleId={vi.fn()}
-        overlayScale={1}
+        sizing={sizing(1)} onPages={vi.fn()}
         onUpdateSample={vi.fn()}
         language="en"
       />
@@ -379,7 +469,7 @@ describe("PdfOverlayPanel recentering", () => {
         samples={[sample()]}
         selectedSampleId={null}
         setSelectedSampleId={vi.fn()}
-        overlayScale={1}
+        sizing={sizing(1)} onPages={vi.fn()}
         onUpdateSample={vi.fn()}
         language="en"
       />

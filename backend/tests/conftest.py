@@ -75,7 +75,20 @@ def isolated_calibration(tmp_path, monkeypatch):
     for module in ("app.state", "app.routers.calibration", "app.routers.camera"):
         monkeypatch.setattr(f"{module}.calibration_service", service)
     monkeypatch.setattr(app.state.camera_service, "_flatten", service.flatten)
+    monkeypatch.setattr(app.state.camera_service, "_plate_id", service.plate_id)
+    monkeypatch.setattr(app.state.camera_service, "_mm_per_px", service.mm_per_px)
     return service
+
+
+@pytest.fixture(autouse=True)
+def isolated_daily_check(tmp_path, monkeypatch, isolated_settings, isolated_calibration):
+    """Never let a test write into the workstation's record of daily checks."""
+    import app.state
+    from app.services.daily_check import DailyCheck
+
+    check = DailyCheck(isolated_settings.get, app.state.camera_service, app.state.sam_service, isolated_calibration, tmp_path / "isolated-daily")
+    monkeypatch.setattr(app.state, "daily_check", check)
+    return check
 
 
 @pytest.fixture(autouse=True)
@@ -95,3 +108,27 @@ def test_client_counts_as_this_pc(monkeypatch):
     import app.main
 
     monkeypatch.setattr(app.main, "LOCAL_NAMES", app.main.LOCAL_NAMES | {"testclient", "testserver"})
+
+
+@pytest.fixture(autouse=True)
+def isolated_assistant(tmp_path, monkeypatch, isolated_settings):
+    """No test may start the real AI model, download it, or write the workstation's command log."""
+    import app.state
+    from app import config
+    from app.assistant.service import Assistant
+
+    class NoCard:
+        def memory(self):
+            return None
+
+        name = driver = memory
+
+    def refuse():
+        raise AssertionError("unexpected download for the assistant")
+
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path / "isolated-logs")
+    assistant = Assistant(isolated_settings.get, NoCard())
+    assistant.local.download._http = refuse
+    monkeypatch.setattr(app.state, "assistant", assistant)
+    yield assistant
+    assistant.close()

@@ -29,6 +29,8 @@ class CaptureFrame:
     mode: str
     # True when the plate reference flattened and cropped this picture.
     flattened: bool = False
+    # 0 when the scale was not calibrated for pictures like this one.
+    mm_per_px: float = 0.0
 
 
 class CameraService:
@@ -38,10 +40,12 @@ class CameraService:
     """
 
     def __init__(self, flatten: Callable[[NativeFrame], np.ndarray | None] | None = None, plate_id: Callable[[], str] = str,
-                 store: CameraSettingsStore | None = None, camera: Any = None, start: bool = True) -> None:
+                 store: CameraSettingsStore | None = None, camera: Any = None, start: bool = True,
+                 mm_per_px: Callable[[NativeFrame, bool], float] = lambda _frame, _flattened: 0.0) -> None:
         self._lock = threading.RLock()
         self._flatten = flatten
         self._plate_id = plate_id
+        self._mm_per_px = mm_per_px
         self._store = store or CameraSettingsStore()
         self._camera = camera or IC4Camera()
         self._info: dict[str, str] | None = None  # model and serial while connected
@@ -236,21 +240,27 @@ class CameraService:
                 orientation_deg=self._store.get().orientation_deg,
             )
 
-    def _whole_picture(self, raw: bool = False) -> tuple[np.ndarray, str, bool]:
+    def _whole_picture(self, raw: bool = False, native: NativeFrame | None = None) -> tuple[np.ndarray, str, bool]:
         """(picture in display orientation, mode, flattened), before the crop."""
-        frame = self.native_frame()
+        frame = native or self.native_frame()
         flat = None if raw or self._flatten is None else self._flatten(frame)
         if flat is not None:
             return flat, frame.source, True
         turn = _ROTATIONS.get(frame.orientation_deg)
         return frame.image if turn is None else cv2.rotate(frame.image, turn), frame.source, False
 
+    def whole_picture(self) -> tuple[np.ndarray, NativeFrame, bool]:
+        """(full picture without the crop, the frame it was made from, flattened) to measure the reference piece in."""
+        native = self.native_frame()
+        image, _source, flattened = self._whole_picture(native=native)
+        return image, native, flattened
+
     def _fits(self, crop: Crop, image: np.ndarray, flattened: bool) -> bool:
         return crop.picture == (image.shape[1], image.shape[0]) and crop.plate == (self._plate_id() if flattened else "")
 
-    def _current_frame(self, raw: bool = False, whole: bool = False) -> tuple[np.ndarray, str, bool]:
+    def _current_frame(self, raw: bool = False, whole: bool = False, native: NativeFrame | None = None) -> tuple[np.ndarray, str, bool]:
         """What is worked with. Preview and capture share this."""
-        image, source, flattened = self._whole_picture(raw)
+        image, source, flattened = self._whole_picture(raw, native)
         crop = self._store.get().crops.get(source)
         if raw or whole or crop is None or not crop.enabled or not self._fits(crop, image, flattened):
             return image, source, flattened
@@ -288,8 +298,9 @@ class CameraService:
         return cv2.resize(frame, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
 
     def capture(self) -> CaptureFrame:
-        frame, mode, flattened = self._current_frame()
-        capture = CaptureFrame(capture_id=uuid.uuid4().hex, image=frame, mode=mode, flattened=flattened)
+        native = self.native_frame()
+        frame, mode, flattened = self._current_frame(native=native)
+        capture = CaptureFrame(capture_id=uuid.uuid4().hex, image=frame, mode=mode, flattened=flattened, mm_per_px=self._mm_per_px(native, flattened))
         with self._lock:
             self._last_capture = capture
         return capture

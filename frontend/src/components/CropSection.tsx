@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
-import { frameUrl, getCrop, setCrop, type CropInfo } from "../api";
-import { middleCrop, moveCrop, resizeCrop, typeCrop, type Corner, type CropBox } from "../cropMath";
+import { getCrop, setCrop, type CropInfo } from "../api";
+import { middleCrop, typeCrop, type CropBox } from "../cropMath";
 import { translate, type Language, type TranslationKey } from "../i18n";
+import { PictureFrame } from "./PictureFrame";
 
 type Props = {
   language: Language;
@@ -10,8 +11,6 @@ type Props = {
   revision: string;
 };
 
-const PREVIEW_MS = 700;
-const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
 const FIELDS: Array<[keyof CropBox, TranslationKey]> = [["width", "cropWidth"], ["height", "cropHeight"], ["x", "cropLeft"], ["y", "cropTop"]];
 
 export function CropSection({ language, revision }: Props) {
@@ -21,9 +20,6 @@ export function CropSection({ language, revision }: Props) {
   const [draft, setDraft] = useState<{ field: keyof CropBox; text: string } | null>(null);
   const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [frameSrc, setFrameSrc] = useState(() => frameUrl(false, true));
-  const svgRef = useRef<SVGSVGElement>(null);
-  const dragRef = useRef<{ corner: Corner | null; x: number; y: number; box: CropBox } | null>(null);
   const aliveRef = useRef(true);
   const t = (key: TranslationKey) => translate(language, key);
   const picture = info?.picture ?? null;
@@ -42,11 +38,6 @@ export function CropSection({ language, revision }: Props) {
     return () => { aliveRef.current = false; };
   }, [revision]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setFrameSrc(frameUrl(false, true)), PREVIEW_MS);
-    return () => window.clearInterval(timer);
-  }, []);
-
   async function save(enabled: boolean) {
     if (!box) return;
     setBusy(true);
@@ -60,28 +51,6 @@ export function CropSection({ language, revision }: Props) {
     } finally {
       if (aliveRef.current) setBusy(false);
     }
-  }
-
-  // From the screen to pixels of the picture.
-  function point(event: React.PointerEvent): { x: number; y: number } {
-    const area = svgRef.current!.getBoundingClientRect();
-    return { x: (event.clientX - area.left) / area.width * picture![0], y: (event.clientY - area.top) / area.height * picture![1] };
-  }
-
-  function grab(event: React.PointerEvent, corner: Corner | null) {
-    if (!box || busy || event.button !== 0) return;
-    event.preventDefault();
-    svgRef.current?.setPointerCapture?.(event.pointerId);
-    dragRef.current = { corner, ...point(event), box };
-    setMessage(null);
-  }
-
-  function drag(event: React.PointerEvent) {
-    const start = dragRef.current;
-    if (!start || !picture) return;
-    const now = point(event);
-    const [dx, dy] = [now.x - start.x, now.y - start.y];
-    setBox(start.corner ? resizeCrop(start.box, start.corner, dx, dy, picture, square) : moveCrop(start.box, dx, dy, picture));
   }
 
   function finishTyping() {
@@ -100,8 +69,6 @@ export function CropSection({ language, revision }: Props) {
   const state = info?.state ?? "none";
   const used = info?.crop;
   const changed = Boolean(box && (!used || used.x !== box.x || used.y !== box.y || used.width !== box.width || used.height !== box.height));
-  // Inside the frame, so that they can still be caught when the frame reaches the edge of the picture.
-  const handle = picture ? Math.max(...picture) / 55 : 0;
 
   return (
     <section className="cal-step" aria-labelledby="cal-crop-title">
@@ -111,17 +78,7 @@ export function CropSection({ language, revision }: Props) {
       {state === "problem" ? <p className="error-text">{t("cropProblem")}</p> : null}
       {picture && box ? (
         <>
-          <div className="crop-frame">
-            <img src={frameSrc} alt={t("cropPicture")} draggable={false} />
-            <svg ref={svgRef} viewBox={`0 0 ${picture[0]} ${picture[1]}`} onPointerMove={drag} onPointerUp={() => { dragRef.current = null; }} onPointerCancel={() => { dragRef.current = null; }}>
-              <path className="crop-outside" fillRule="evenodd" d={`M0 0H${picture[0]}V${picture[1]}H0ZM${box.x} ${box.y}h${box.width}v${box.height}h${-box.width}Z`} />
-              <rect className="crop-box" data-testid="crop-box" x={box.x} y={box.y} width={box.width} height={box.height} onPointerDown={(event) => grab(event, null)} />
-              {CORNERS.map((corner) => (
-                <circle key={corner} className={`crop-corner ${corner}`} data-testid={`crop-${corner}`} r={handle}
-                  cx={corner.endsWith("w") ? box.x + handle : box.x + box.width - handle} cy={corner.startsWith("n") ? box.y + handle : box.y + box.height - handle} onPointerDown={(event) => grab(event, corner)} />
-              ))}
-            </svg>
-          </div>
+          <PictureFrame alt={t("cropPicture")} picture={picture} box={box} square={square} disabled={busy} onChange={(next) => { setBox(next); setMessage(null); }} />
           <label className="settings-choice">
             <input type="checkbox" checked={square} disabled={busy} onChange={(event) => chooseSquare(event.target.checked)} />
             <span>{t("cropSquare")}</span>

@@ -10,6 +10,7 @@ import {
   fetchFileAsFile,
   fileToHex,
   getCameraStatus,
+  getDailyCheck,
   getHealth,
   getSettings,
   importProject,
@@ -22,6 +23,7 @@ import {
   resolvePdfUrl,
   saveProject,
   uploadTestImage,
+  type DailyStatus,
   type DrawingEntry,
   type SettingsInfo,
 } from "./api";
@@ -32,11 +34,19 @@ import { InspectionInspector } from "./components/InspectionInspector";
 import { PdfOverlayPanel, sampleColor } from "./components/PdfOverlayPanel";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { SegmentationControls, type OutlineState } from "./components/SegmentationControls";
-import { SettingsDialog } from "./components/SettingsDialog";
+import { DailyCheckPage } from "./components/DailyCheckPage";
+import { SettingsPage, type SettingsTab } from "./components/SettingsPage";
 import { translateStatus, useLocale } from "./i18n";
+import { DAILY_STATE_TEXT, dailyState } from "./dailyText";
 import { askBeforeClosing } from "./desktop";
+import { AssistantFloat } from "./components/AssistantFloat";
+import { AssistantQuestion } from "./components/AssistantQuestion";
+import { AiChan } from "./components/aichan/AiChan";
+import { useLook } from "./components/aichan/look";
+import { GpuMemory } from "./components/GpuMemory";
+import { useAssistant } from "./hooks/useAssistant";
 import { useTheme } from "./theme";
-import type { CameraStatus, PromptPoint, SampleData, SampleStyle } from "./types/models";
+import type { CameraStatus, PromptPoint, SampleData, SampleStyle, Sizing } from "./types/models";
 
 const DEFAULT_SAMPLE_STYLE: SampleStyle = { color: "#ff5500", lineType: "solid", widthMm: 0.35 };
 const STYLE_COLORS = ["#ff5500", "#0099ff", "#17a05d", "#c83f7f", "#b68000", "#1e78b7"];
@@ -51,9 +61,16 @@ function defaultPdfWidth() {
   return Math.max(MIN_PDF_WIDTH, window.innerWidth - DEFAULT_CAMERA_WIDTH - 410 - 40);
 }
 
-function storedWidth(key: string, fallback: number) {
+function storedNumber(key: string, fallback: number) {
   const value = Number(window.localStorage.getItem(key));
   return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+// Most drawings of a plant have the same scale, so a new inspection starts with the last one.
+const DRAWING_SCALE_KEY = "hkai.drawingScale";
+const lastDrawingScale = () => Math.min(storedNumber(DRAWING_SCALE_KEY, 1), 1000);
+function rememberDrawingScale(scale: number) {
+  if (scale > 0) window.localStorage.setItem(DRAWING_SCALE_KEY, String(scale));
 }
 
 function clampPanelWidths(camera: number, pdf: number) {
@@ -84,7 +101,7 @@ function nextSampleId(ids: Iterable<string>): string {
   return String(maxId + 1).padStart(3, "0");
 }
 
-type EditingSnapshot = { samples: SampleData[]; scale: number; selectedId: string | null };
+type EditingSnapshot = { samples: SampleData[]; scale: number; drawingScale: number; selectedId: string | null };
 
 function sampleFileUrl(projectId: string, sampleId: string, fileName: string): string {
   return resolveApiPath(`/api/project/${projectId}/samples/${sampleId}/${fileName}`);
@@ -99,6 +116,8 @@ function makeProjectId(): string {
   return `project_${timestamp}_${crypto.randomUUID().slice(0, 8)}`;
 }
 
+type Page = "inspection" | "daily" | "settings";
+
 export function App() {
   const { language, setLanguage, t } = useLocale();
   const { theme, setTheme } = useTheme();
@@ -108,18 +127,29 @@ export function App() {
   const [samDevice, setSamDevice] = useState<"cpu" | "cuda">("cpu");
   const [samModelLabel, setSamModelLabel] = useState("");
   const [appSettings, setAppSettings] = useState<SettingsInfo | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [page, setPage] = useState<Page>("inspection");
+  const pageRef = useRef<Page>("inspection");
+  pageRef.current = page;
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("files");
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [daily, setDaily] = useState<DailyStatus | null>(null);
+  const [dailyBusy, setDailyBusy] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const look = useLook();
   const [drawingPickerOpen, setDrawingPickerOpen] = useState(false);
 
   const [pdfSource, setPdfSource] = useState<string | File | null>(null);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [selectedPage, setSelectedPage] = useState(1);
   const [overlayScale, setOverlayScale] = useState(1);
+  const [drawingScale, setDrawingScale] = useState(lastDrawingScale);
+  const [paperPages, setPaperPages] = useState<Sizing["pages"]>([]);
 
   const [captureId, setCaptureId] = useState<string | null>(null);
   const [frozenImageHex, setFrozenImageHex] = useState("");
   const [frozenSize, setFrozenSize] = useState<{ width: number; height: number } | null>(null);
   const [frozenFlattened, setFrozenFlattened] = useState<boolean | null>(null);
+  const [frozenMmPerPx, setFrozenMmPerPx] = useState(0);
   const [segReady, setSegReady] = useState(false);
   const [prompts, setPrompts] = useState<PromptPoint[]>([]);
   const [candidateMasks, setCandidateMasks] = useState<string[]>([]);
@@ -156,6 +186,7 @@ export function App() {
   const usedSampleIdsRef = useRef(new Set<string>());
   const samplesRef = useRef(samples);
   const overlayScaleRef = useRef(overlayScale);
+  const drawingScaleRef = useRef(drawingScale);
   const selectedSampleIdRef = useRef(selectedSampleId);
   const pastRef = useRef<EditingSnapshot[]>([]);
   const futureRef = useRef<EditingSnapshot[]>([]);
@@ -169,8 +200,8 @@ export function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const inspectorToggleRef = useRef<HTMLButtonElement>(null);
   const [panelWidths, setPanelWidths] = useState(() => clampPanelWidths(
-    storedWidth("hkai-camera-pane-width", DEFAULT_CAMERA_WIDTH),
-    storedWidth("hkai-pdf-pane-width", defaultPdfWidth())
+    storedNumber("hkai-camera-pane-width", DEFAULT_CAMERA_WIDTH),
+    storedNumber("hkai-pdf-pane-width", defaultPdfWidth())
   ));
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const previousViewportWidthRef = useRef(window.innerWidth);
@@ -192,7 +223,7 @@ export function App() {
   }
 
   function snapshot(): EditingSnapshot {
-    return { samples: samplesRef.current, scale: overlayScaleRef.current, selectedId: selectedSampleIdRef.current };
+    return { samples: samplesRef.current, scale: overlayScaleRef.current, drawingScale: drawingScaleRef.current, selectedId: selectedSampleIdRef.current };
   }
 
   function refreshHistory() {
@@ -206,17 +237,28 @@ export function App() {
     refreshHistory();
   }
 
-  function editProject(nextSamples: SampleData[], nextScale = overlayScaleRef.current) {
+  function editProject(nextSamples: SampleData[], nextScale = overlayScaleRef.current, nextDrawingScale = drawingScaleRef.current) {
     if (!gestureRef.current) {
       pastRef.current.push(snapshot());
       futureRef.current = [];
       refreshHistory();
     }
     samplesRef.current = nextSamples;
-    overlayScaleRef.current = nextScale;
     setSamples(nextSamples);
-    setOverlayScale(nextScale);
+    applyScales(nextScale, nextDrawingScale);
     markDirty();
+  }
+
+  function applyScales(overlay: number, drawing: number) {
+    overlayScaleRef.current = overlay;
+    drawingScaleRef.current = drawing;
+    setOverlayScale(overlay);
+    setDrawingScale(drawing);
+  }
+
+  function setDrawingScaleTo(scale: number) {
+    rememberDrawingScale(scale);
+    editProject(samplesRef.current, overlayScaleRef.current, scale);
   }
 
   function startSampleGesture() {
@@ -241,10 +283,9 @@ export function App() {
     if (!entry) return;
     to.push(snapshot());
     samplesRef.current = entry.samples;
-    overlayScaleRef.current = entry.scale;
     selectedSampleIdRef.current = entry.selectedId;
     setSamples(entry.samples);
-    setOverlayScale(entry.scale);
+    applyScales(entry.scale, entry.drawingScale);
     setSelectedSampleId(entry.selectedId);
     markDirty();
     refreshHistory();
@@ -256,6 +297,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (pageRef.current !== "inspection") return; // not on something that is out of sight
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
@@ -400,11 +442,11 @@ export function App() {
   // The program window asks before it closes; a browser does it with "beforeunload".
   const wouldLose = isDirty || isSaving || Boolean(captureId || frozenImageHex || prompts.length || isPredicting || segReady);
   useEffect(() => {
-    const tell = () => askBeforeClosing(wouldLose ? t("closeUnsaved") : "");
+    const tell = () => askBeforeClosing(wouldLose ? t("closeUnsaved") : settingsDirty ? t("settingsLeave") : "");
     tell();
     window.addEventListener("pywebviewready", tell);
     return () => window.removeEventListener("pywebviewready", tell);
-  }, [wouldLose, language]);
+  }, [wouldLose, settingsDirty, language]);
 
   function invalidatePredictions(clearMask = true) {
     predictTokenRef.current += 1;
@@ -559,10 +601,9 @@ export function App() {
     clearHistory();
     resetActiveSegmentation();
     samplesRef.current = [];
-    overlayScaleRef.current = 1;
     setSamples([]);
     setSelectedSampleId(null);
-    setOverlayScale(1);
+    applyScales(1, lastDrawingScale());
     setStatusText(`Loaded PDF: ${file.name} (new inspection)`);
     markDirty();
     setSaveError("");
@@ -574,16 +615,46 @@ export function App() {
 
   function onSettingsSaved(info: SettingsInfo) {
     setAppSettings(info);
+    void assistant.refresh();
     if (info.sam_changed) {
       // Embeddings from the previous model are gone on the server.
       resetActiveSegmentation();
       void getHealth().then(applySamHealth).catch(() => undefined);
     }
-    setStatusText("Settings saved");
+    refreshDaily();
   }
 
+  // The open inspection stays as it is behind the other pages. False when unsaved settings keep the person here.
+  function openPage(next: Page): boolean {
+    if (next === page) return true;
+    if (settingsDirty && !window.confirm(t("settingsLeave"))) return false;
+    if (page === "settings") onSettingsClosed();
+    if (next === "daily") refreshDaily();
+    setPage(next);
+    return true;
+  }
+
+  function openSettings(tab: SettingsTab) {
+    if (openPage("settings")) setSettingsTab(tab);
+  }
+
+  function onDailyBusy(busy: boolean) {
+    setDailyBusy(busy);
+    if (!busy) void getHealth().then(applySamHealth).catch(() => undefined); // it may have loaded the model
+  }
+
+  function refreshDaily() {
+    void getDailyCheck().then(setDaily).catch(() => undefined);
+  }
+
+  // Also over midnight, when the check of yesterday no longer counts.
+  useEffect(() => {
+    refreshDaily();
+    const timer = window.setInterval(refreshDaily, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   function onSettingsClosed() {
-    setSettingsOpen(false);
     // A model may have been downloaded, which ends the error of the missing one.
     void getHealth().then((health) => {
       applySamHealth(health);
@@ -594,21 +665,25 @@ export function App() {
   function onCalibrationClosed() {
     // The live preview may now be flattened and cropped, or not any more.
     void getCameraStatus().then(setCameraStatus).catch(() => undefined);
+    // So may the size of a pixel, which the daily check and outlines at true size go by.
+    refreshDaily();
   }
 
-  async function onCapture() {
-    if (!confirmDiscardActiveSegmentation("capture")) return;
+  // What becomes of it is told in words ("" = done) for the assistant, which may have asked for it.
+  async function onCapture(): Promise<string> {
+    if (!confirmDiscardActiveSegmentation("capture")) return "cancelled on the screen";
     const epoch = ++captureEpochRef.current;
     invalidatePredictions();
     setStatusText("Capturing frame...");
     try {
       const cap = await capture();
-      if (epoch !== captureEpochRef.current) return;
+      if (epoch !== captureEpochRef.current) return "another capture came first";
       // Clicks on the new picture have to wait for its own embedding.
       setSegReady(false);
       setCaptureId(cap.capture_id);
       setFrozenSize({ width: cap.width, height: cap.height });
       setFrozenFlattened(cap.flattened ?? null);
+      setFrozenMmPerPx(cap.mm_per_px ?? 0);
       setFrozenImageHex(cap.capture_png_hex);
       setPrompts([]);
       setReplaceSampleId(null);
@@ -625,21 +700,23 @@ export function App() {
         setStatusText("Running SAM inference...");
       }
       const prep = (await prepareEmbedding(cap.capture_id)) as { prepare_ms?: number } | void;
-      if (epoch !== captureEpochRef.current) return;
+      if (epoch !== captureEpochRef.current) return "another capture came first";
       if (outlining) {
         await outlineAutomatically(cap.capture_id, epoch);
-        return;
+        return "";
       }
       setSegReady(true);
       const prepMs = prep && typeof prep === "object" ? prep.prepare_ms : undefined;
       setStatusText(prepMs ? `Capture frozen. Add SAM prompts. Embedding: ${prepMs.toFixed(0)} ms` : "Capture frozen. Add SAM prompts.");
       setGpuStatus(samDevice === "cuda" ? "SAM: GPU Ready" : "SAM: CPU Ready");
+      return "";
     } catch (err) {
-      if (epoch !== captureEpochRef.current) return;
+      if (epoch !== captureEpochRef.current) return "another capture came first";
       setIsPredicting(false);
       setOutline("");
       setStatusText(`Capture error: ${(err as Error).message}`);
       setGpuStatus(samDevice === "cuda" ? `SAM: GPU Error (${(err as Error).message})` : `SAM: CPU Error (${(err as Error).message})`);
+      return (err as Error).message;
     }
   }
 
@@ -743,6 +820,7 @@ export function App() {
         width: frozenSize?.width ?? 0,
         height: frozenSize?.height ?? 0,
         prompts,
+        mmPerPx: frozenMmPerPx,
         outerContours: resp.outer_contours,
         holeContours: resp.hole_contours,
         transform: replacementTarget
@@ -752,6 +830,7 @@ export function App() {
                 tx: inherit.tx,
                 ty: inherit.ty,
                 rotationDeg: inherit.rotationDeg,
+                mirrored: inherit.mirrored,
                 visible: true,
                 color: sampleColor(samples.length),
               }
@@ -759,6 +838,7 @@ export function App() {
                 tx: 0,
                 ty: 0,
                 rotationDeg: 0,
+                mirrored: false,
                 visible: true,
                 color: sampleColor(samples.length),
               },
@@ -846,6 +926,7 @@ export function App() {
       setFrozenImageHex(captureHex);
       setFrozenSize({ width: reg.width, height: reg.height });
       setFrozenFlattened(null);
+      setFrozenMmPerPx(target.mmPerPx);
       setPrompts([]);
       requestCounterRef.current = 0;
       latestAcceptedRequestIdRef.current = 0;
@@ -868,8 +949,8 @@ export function App() {
     setStatusText("Capture/segmentation cancelled");
   }
 
-  async function onSaveProject() {
-    if (saveInFlightRef.current) return;
+  async function onSaveProject(): Promise<string> {
+    if (saveInFlightRef.current) return "it is being saved already";
     saveInFlightRef.current = true;
     setIsSaving(true);
     setSaveError("");
@@ -878,6 +959,7 @@ export function App() {
     const projectId = projectIdRef.current;
     const savedPage = selectedPage;
     const savedScale = overlayScaleRef.current;
+    const savedDrawingScale = drawingScaleRef.current;
     const savedPdf = pdfFile;
     try {
       const savedSamples = structuredClone(samplesRef.current);
@@ -887,13 +969,14 @@ export function App() {
           project_id: projectId,
           selected_page: savedPage,
           overlay_scale: savedScale,
+          drawing_scale: savedDrawingScale,
           samples: savedSamples,
           project_name: drawingRef.current.name,
           source_drive_file_id: drawingRef.current.driveFileId,
         },
         savedPdf ?? undefined
       );
-      if (requestId !== saveRequestRef.current || projectId !== projectIdRef.current) return;
+      if (requestId !== saveRequestRef.current || projectId !== projectIdRef.current) return "";
       if (result?.ok === false) throw new Error("Project save was not completed");
       const current = revision === projectRevisionRef.current;
       if (current) {
@@ -913,9 +996,11 @@ export function App() {
       if (googleUpload === "failed") setSaveError(t("uploadQueueFailed"));
       const copied = exportCopy?.status === "copied" ? " (copied to the copy-to folder)" : "";
       setStatusText(current ? `Project saved: ${projectId}${copied}` : t("olderRevisionSaved"));
+      return "";
     } catch (err) {
       setSaveError(`${t("saveFailed")}: ${(err as Error).message}`);
       setStatusText(t("saveFailed"));
+      return (err as Error).message;
     } finally {
       saveInFlightRef.current = false;
       setIsSaving(false);
@@ -961,8 +1046,7 @@ export function App() {
       projectIdRef.current = proj.project_id;
       drawingRef.current = { name: proj.project_name ?? "", driveFileId: proj.source_drive_file_id ?? "" };
       setSelectedPage(proj.selected_page);
-      setOverlayScale(proj.overlay_scale);
-      overlayScaleRef.current = proj.overlay_scale;
+      applyScales(proj.overlay_scale, proj.drawing_scale ?? 0);
       setPdfFile(null);
       setPdfSource(resolvePdfUrl(proj.source_pdf_url));
 
@@ -977,12 +1061,14 @@ export function App() {
           width: s.width,
           height: s.height,
           prompts: s.prompts,
+          mmPerPx: s.mm_per_px ?? 0,
           outerContours: s.contour_points,
           holeContours: s.hole_points,
           transform: {
             tx: s.transform.tx,
             ty: s.transform.ty,
             rotationDeg: s.transform.rotation_deg,
+            mirrored: s.transform.mirrored ?? false,
             visible: s.transform.visible,
             color: s.transform.color,
           },
@@ -1026,6 +1112,30 @@ export function App() {
   const operationalError = /^(Startup error:|SAM error:|Capture error:|Accept error:|Redo setup failed:)/.test(statusText)
     ? translateStatus(language, statusText) : "";
 
+  // -- AI-chan: she only asks; after はい the page does it the same way as the buttons --
+  const assistant = useAssistant(language, () => ({
+    language, drawing: pdfSource ? drawingRef.current.name : "", project_id: pdfSource ? projectIdRef.current : "", page: selectedPage,
+    unsaved_changes: isDirty, captured: Boolean(captureId), outline_waits_for_a_person: hasSegCandidates && hasLatestPrediction,
+    message: translateStatus(language, statusText).slice(0, 500),
+    samples: samples.map((s) => ({ id: s.sampleId, page: s.pageNumber, shown: s.transform.visible, selected: s.sampleId === selectedSampleId,
+      x: s.transform.tx, y: s.transform.ty, rotation_degrees: s.transform.rotationDeg, mirrored: s.transform.mirrored })),
+  }), {
+    capture: async () => (openPage("inspection") ? onCapture() : "cancelled on the screen"),
+    save: onSaveProject,
+    open_drawing: async (args) => (openPage("inspection") && (await onOpenDrawing(args.drawing as DrawingEntry)) ? "" : "cancelled on the screen"),
+    open_project: async (args) => (openPage("inspection") && (await onLoadProject(String(args.project_id))) ? "" : "cancelled on the screen"),
+  });
+  const sizing = useMemo(() => ({ overlayScale, drawingScale, pages: paperPages }), [overlayScale, drawingScale, paperPages]);
+  const assistantOn = Boolean(assistant.status?.enabled);
+  const dailyMark = dailyState(daily);
+
+  function onAssistantButton(name: string) {
+    if (name === "settings") openSettings(assistant.status?.state === "error" ? "assistant" : settingsTab);
+    else if (name === "daily_check") openPage("daily");
+    else if (name === "drawings" && folderPickEnabled && openPage("inspection")) setDrawingPickerOpen(true);
+    else if (name === "projects" && openPage("inspection")) setProjectPickerOpen(true);
+  }
+
   return (
     <div className="app-root">
       <header className="topbar">
@@ -1033,7 +1143,15 @@ export function App() {
           <img src={companyLogo} alt="Hiroshima Kasei" width="1847" height="192" />
           <h1>AI自動投影</h1>
         </div>
-        <div className="project-actions" role="group" aria-label={t("project")}>
+        <nav className="page-tabs" aria-label={t("pages")}>
+          {([["inspection", "pageInspection"], ["daily", "daily"], ["settings", "settings"]] as const).map(([id, label]) => (
+            <button key={id} aria-current={page === id ? "page" : undefined} onClick={() => openPage(id)}>
+              {t(label)}
+              {id === "daily" && dailyMark ? <span className={`page-mark ${dailyMark}`}>{t(DAILY_STATE_TEXT[dailyMark])}</span> : null}
+            </button>
+          ))}
+        </nav>
+        {page === "inspection" ? <div className="project-actions" role="group" aria-label={t("project")}>
           <span className="group-caption" aria-hidden="true">{t("project")}</span>
           <button onClick={() => setProjectPickerOpen(true)} disabled={isSaving}>{t("load")}</button>
           <label className="action-btn">{t("importArchive")}<input type="file" accept=".hkai" onChange={onImportProject} disabled={isSaving || isImporting} /></label>
@@ -1042,18 +1160,22 @@ export function App() {
             <span className={isDirty ? "save-state pending" : "save-state"} role="status">{t(isSaving ? "saving" : isDirty ? "unsaved" : "saved")}</span>
             <DriveUploadStatus language={language} projectId={projectIdRef.current} saves={uploadsQueued} dirty={isDirty} />
           </div>
-          {artifacts?.pdf ? <a className="action-btn" href={resolveApiPath(artifacts.pdf)} download={`${projectIdRef.current}.pdf`}>{t("downloadPdf")}</a> : null}
-          {artifacts?.archive ? <a className="action-btn" href={resolveApiPath(artifacts.archive)} download={`${projectIdRef.current}.hkai`}>{t("downloadArchive")}</a> : null}
-        </div>
+          {/* Short, so that the row does not break when they appear after saving. */}
+          {([["pdf", "PDF", "downloadPdf"], ["archive", ".hkai", "downloadArchive"]] as const).map(([kind, short, label]) => artifacts?.[kind] ? (
+            <a key={kind} className="action-btn download-link" aria-label={t(label)} title={t(label)} href={resolveApiPath(artifacts[kind])} download={`${projectIdRef.current}.${kind === "pdf" ? "pdf" : "hkai"}`}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 1.5v9M4.3 7 8 10.7 11.7 7M2 14h12" /></svg>
+              {short}
+            </a>
+          ) : null)}
+        </div> : null}
         <div className="workspace-actions">
-          <button onClick={resetLayout}>{t("resetLayout")}</button>
-          <button className="settings-button" onClick={() => setSettingsOpen(true)}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
-              <path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" /><circle cx="10" cy="4.5" r="1.8" /><circle cx="6" cy="11.5" r="1.8" />
-            </svg>
-            {t("settings")}
-          </button>
-          {compactLayout ? <button ref={inspectorToggleRef} className="inspector-toggle" aria-expanded={inspectorOpen} aria-controls="inspector-drawer" onClick={() => setInspectorOpen((open) => !open)}>{t(inspectorOpen ? "hideInspector" : "showInspector")}</button> : null}
+          {page === "inspection" ? <button onClick={resetLayout}>{t("resetLayout")}</button> : null}
+          {assistantOn ? (
+            <button className="assistant-button" aria-label={t("aiName")} title={t("aiOpen")} aria-expanded={assistantOpen} onClick={() => setAssistantOpen((open) => !open)}>
+              <AiChan size={26} outfit={look.outfit} still />
+            </button>
+          ) : null}
+          {compactLayout && page === "inspection" ? <button ref={inspectorToggleRef} className="inspector-toggle" aria-expanded={inspectorOpen} aria-controls="inspector-drawer" onClick={() => setInspectorOpen((open) => !open)}>{t(inspectorOpen ? "hideInspector" : "showInspector")}</button> : null}
           <div className="segmented-switch theme-switch" role="group" aria-label={t("theme")}>
             <button aria-pressed={theme === "light"} onClick={() => setTheme("light")}>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
@@ -1080,12 +1202,15 @@ export function App() {
       {notice ? <div className="operation-error notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")}>{t("dismiss")}</button></div> : null}
       {saveError || operationalError ? <div className="operation-error" role="alert"><span>{saveError || operationalError}</span><button onClick={() => { setSaveError(""); if (operationalError) setStatusText("Ready"); }}>{t("dismiss")}</button></div> : null}
 
-      <main className={compactLayout ? "layout-grid compact-layout" : "layout-grid"} style={{ "--camera-pane-width": `${renderedPanelWidths.camera}px`, "--pdf-pane-width": `${renderedPanelWidths.pdf}px` } as React.CSSProperties}>
+      <div className="pages">
+      {/* Kept in place behind the other pages, so that nothing is loaded, measured or lost again. */}
+      <main className={compactLayout ? "layout-grid compact-layout" : "layout-grid"} style={{ visibility: page === "inspection" ? undefined : "hidden", "--camera-pane-width": `${renderedPanelWidths.camera}px`, "--pdf-pane-width": `${renderedPanelWidths.pdf}px` } as React.CSSProperties}>
         <section className="camera-pane">
           <CameraPanel
             headerAction={<button className="primary-action" onClick={onCapture}>{t("capture")}</button>}
             frozenImageHex={frozenImageHex}
             frozenSize={frozenSize}
+            paused={page !== "inspection"}
             promptPoints={prompts}
             maskHex={maskPreviewHex}
             cameraStatus={cameraStatus}
@@ -1123,7 +1248,8 @@ export function App() {
             samples={samples}
             selectedSampleId={selectedSampleId}
             setSelectedSampleId={setSelectedSampleId}
-            overlayScale={overlayScale}
+            sizing={sizing}
+            onPages={setPaperPages}
             onUpdateSample={updateSample}
             onSampleEditStart={startSampleGesture}
             onSampleEditEnd={endSampleGesture}
@@ -1134,22 +1260,31 @@ export function App() {
         <div id="inspector-drawer" className={compactLayout ? "inspector-wrap drawer" : "inspector-wrap"} hidden={compactLayout && !inspectorOpen} onKeyDown={(event) => { if (compactLayout && event.key === "Escape") { setInspectorOpen(false); inspectorToggleRef.current?.focus(); } }}>
         <InspectionInspector
           language={language} isPredicting={isPredicting}
-          samples={samples} selectedSampleId={selectedSampleId} overlayScale={overlayScale} styleColors={STYLE_COLORS} defaultStyle={DEFAULT_SAMPLE_STYLE}
+          samples={samples} selectedSampleId={selectedSampleId} selectedPage={selectedPage} sizing={sizing} scaleReady={daily ? daily.ready : null} styleColors={STYLE_COLORS} defaultStyle={DEFAULT_SAMPLE_STYLE}
           onSelectSample={setSelectedSampleId}
           onUpdateSample={updateSample} onUpdateSampleStyle={updateSampleStyle} onApplyStyleToAll={applyStyleToAll} onDeleteSample={deleteSample}
-          onRedoSelectedSample={redoSelectedSample} onSetOverlayScale={(scale) => editProject(samplesRef.current, scale)}
+          onRedoSelectedSample={redoSelectedSample} onSetOverlayScale={(scale) => editProject(samplesRef.current, scale)} onSetTrueSize={(on) => setDrawingScaleTo(on ? lastDrawingScale() : 0)} onSetDrawingScale={setDrawingScaleTo}
           canUndo={historyVersion >= 0 && pastRef.current.length > 0} canRedo={historyVersion >= 0 && futureRef.current.length > 0}
           onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
         />
         </div>
       </main>
+      {page === "daily" ? <DailyCheckPage language={language} status={daily} cameraStatus={cameraStatus} onStatus={setDaily} onBusy={onDailyBusy}
+        onSettings={() => openSettings("camera")} onInspect={() => openPage("inspection")} /> : null}
+      {page === "settings" ? <SettingsPage language={language} tab={settingsTab} onTab={setSettingsTab} hasActiveSegmentation={hasActiveSegmentation} hasSamples={samples.length > 0}
+        onSaved={onSettingsSaved} onDirty={setSettingsDirty} onCalibrationClosed={onCalibrationClosed} /> : null}
+      </div>
       <footer className="status-bar">
         <span aria-live="polite">{translateStatus(language, statusText)}</span>
-        <span>{translateStatus(language, gpuStatus)}{samModelLabel ? ` · ${samModelLabel}` : ""}</span>
+        <span className="status-facts">
+          <span>{translateStatus(language, gpuStatus)}{samModelLabel ? ` · ${samModelLabel}` : ""}</span>
+          <GpuMemory language={language} graphics={assistant.status?.graphics ?? null} />
+        </span>
       </footer>
+      {assistantOn ? <AssistantFloat language={language} talk={assistant} quiet={isPredicting || dailyBusy} open={assistantOpen} onOpen={setAssistantOpen} onButton={onAssistantButton} /> : null}
+      {assistant.card ? <AssistantQuestion key={assistant.card.id} language={language} card={assistant.card} onAnswer={(yes) => void assistant.answer(assistant.card!, yes)} /> : null}
       {projectPickerOpen ? <ProjectPicker language={language} onClose={() => setProjectPickerOpen(false)} onLoad={onLoadProject} onLoadDrive={appSettings?.folders.google_export?.configured ? onLoadDriveProject : undefined} /> : null}
       {drawingPickerOpen ? <DrawingPicker language={language} onClose={() => setDrawingPickerOpen(false)} onOpen={onOpenDrawing} /> : null}
-      {settingsOpen ? <SettingsDialog language={language} hasActiveSegmentation={hasActiveSegmentation} hasSamples={samples.length > 0} onClose={onSettingsClosed} onSaved={onSettingsSaved} onCalibrationClosed={onCalibrationClosed} /> : null}
     </div>
   );
 }

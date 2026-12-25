@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   browseFolders,
@@ -23,20 +23,30 @@ import {
 } from "../api";
 import { flatteningProblem } from "../calibrationText";
 import { googleMessage } from "../googleText";
-import { useModalDialog } from "../hooks/useModalDialog";
 import { translate, type Language, type TranslationKey } from "../i18n";
+import { AssistantSection } from "./AssistantSection";
 import { CalibrationDialog } from "./CalibrationDialog";
+import { DailyCheckSection } from "./DailyCheckSection";
 import { DriveFolderField } from "./DriveFolderField";
 import { SamModelList } from "./SamModelList";
 import { GoogleConnection } from "./GoogleConnection";
 
+export type SettingsTab = "files" | "camera" | "sam" | "daily" | "assistant" | "program";
+
+const TABS: Array<[SettingsTab, TranslationKey]> = [
+  ["files", "tabFiles"], ["camera", "tabCamera"], ["sam", "tabSam"], ["daily", "daily"], ["assistant", "aiName"], ["program", "programSection"],
+];
+
 type Props = {
   language: Language;
+  tab: SettingsTab;
+  onTab: (tab: SettingsTab) => void;
   // True while a frozen capture / SAM prompts exist; changing the model discards them.
   hasActiveSegmentation: boolean;
   hasSamples: boolean;
-  onClose: () => void;
   onSaved: (info: SettingsInfo) => void;
+  // Something here is not saved yet: leaving asks first.
+  onDirty: (dirty: boolean) => void;
   // Calibration is stored as soon as it is made, not by the Save button here.
   onCalibrationClosed: () => void;
 };
@@ -49,6 +59,7 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
   invalid_choice: "errInvalidChoice",
   model_unavailable: "errModelUnavailable",
   cuda_unavailable: "errCudaUnavailable",
+  out_of_range: "errOutOfRange",
 };
 
 
@@ -67,6 +78,9 @@ const UPDATE_KEYS: Record<string, TranslationKey> = {
 
 // There is a graphics card, but SAM cannot use it.
 const CUDA_KEYS: Record<string, TranslationKey> = { cpu_build: "cudaCpuBuild", driver: "cudaDriver" };
+
+// Where a rejected value is shown.
+const tabOf = (field: string): SettingsTab => (field.startsWith("sam_") ? "sam" : field.startsWith("daily_") ? "daily" : "files");
 
 type FolderField = "drawings_dir" | "export_dir";
 
@@ -114,7 +128,7 @@ function FolderChooser({ language, start, onChoose, onCancel }: {
   );
 }
 
-export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, onClose, onSaved, onCalibrationClosed }: Props) {
+export function SettingsPage({ language, tab, onTab, hasActiveSegmentation, hasSamples, onSaved, onDirty, onCalibrationClosed }: Props) {
   const [info, setInfo] = useState<SettingsInfo | null>(null);
   const [form, setForm] = useState<SettingsValues | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -127,7 +141,9 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
   const [calibrating, setCalibrating] = useState(false);
   const [google, setGoogle] = useState<GoogleStatus | null>(null);
   const [uploads, setUploads] = useState<UploadStatus | null>(null);
-  const { dialogRef, onKeyDown } = useModalDialog(onClose, saving);
+  const [savedNow, setSavedNow] = useState(false);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const dirty = Boolean(info && form && JSON.stringify(form) !== JSON.stringify(info.settings));
   const t = (key: TranslationKey) => translate(language, key);
 
   useEffect(() => {
@@ -151,6 +167,9 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
     return () => { active = false; };
   }, [calibrating]);
 
+  useEffect(() => onDirty(dirty), [dirty]);
+  useEffect(() => () => onDirty(false), []);
+
   const googleState = google?.state;
   useEffect(() => {
     let active = true;
@@ -172,6 +191,7 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
 
   function update(patch: Partial<SettingsValues>) {
     setForm((current) => (current ? { ...current, ...patch } : current));
+    setSavedNow(false);
     setFieldErrors((current) => {
       const next = { ...current };
       for (const key of Object.keys(patch)) delete next[key];
@@ -191,18 +211,38 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
     setSaveError("");
     setFieldErrors({});
     try {
-      onSaved(await saveSettings(form));
-      onClose();
+      const saved = await saveSettings(form);
+      setInfo(saved);
+      setForm(saved.settings);
+      setSavedNow(true);
+      onSaved(saved);
     } catch (err) {
       if (err instanceof SettingsValidationError) {
         setFieldErrors(Object.fromEntries(err.errors.map((item) => [item.field, errorMessage(item.code)])));
         setSaveError(t("settingsSaveFailed"));
+        const wrong = err.errors.map((item) => tabOf(item.field));
+        if (wrong.length && !wrong.includes(tab)) onTab(wrong[0]);
       } else {
         setSaveError(`${t("settingsSaveFailed")}: ${(err as Error).message}`);
       }
     } finally {
       setSaving(false);
     }
+  }
+
+  function discard() {
+    if (!info) return;
+    setForm(info.settings);
+    setFieldErrors({});
+    setSaveError("");
+  }
+
+  function onTabKey(event: React.KeyboardEvent) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    const next = (TABS.findIndex(([id]) => id === tab) + step + TABS.length) % TABS.length;
+    onTab(TABS[next][0]);
+    tabsRef.current?.querySelectorAll<HTMLButtonElement>("[role=tab]")[next].focus();
   }
 
   function folderStatus(state: FolderState, field: FolderField) {
@@ -279,7 +319,7 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
 
   function calibrationSummary() {
     if (!calibration) return null;
-    const { lens, plate, flattening } = calibration;
+    const { lens, plate, flattening, scale_use: scale } = calibration;
     return (
       <dl className="settings-facts">
         <dt>{t("calLensStep")}</dt>
@@ -297,21 +337,31 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
               {crop.state === "on" && crop.crop ? `${crop.crop.width} × ${crop.crop.height} px` : t(crop.state === "problem" ? "calRedo" : "cropOff")}</span></dd>
           </>
         ) : null}
+        <dt>{t("scaleStep")}</dt>
+        <dd><span className={scale.state === "on" ? "status-chip ok" : scale.state === "problem" ? "status-chip bad" : "status-chip"}>
+          {scale.state === "on" ? t("scaleShort").replace("{mm}", String(scale.mm_per_px)) : t(scale.state === "problem" ? "calRedo" : "calNotDone")}</span></dd>
       </dl>
     );
   }
 
   return (
     <>
-    <div className="dialog-backdrop">
-      <div ref={dialogRef} className="dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabIndex={-1} onKeyDown={onKeyDown}>
-        <h2 id="settings-title">{t("settings")}</h2>
-        {loadError ? <p className="error-text" role="alert">{t("settingsLoadFailed")}: {loadError}</p> : null}
-        {!info && !loadError ? <p role="status">{t("loading")}</p> : null}
-        {info && form ? (
-          <>
-            {info.load_error ? <p className="settings-notice warn" role="alert">{t("settingsFileUnreadable")}</p> : null}
-
+    <section className="page settings-page" aria-labelledby="settings-title">
+      <h2 id="settings-title">{t("settings")}</h2>
+      {loadError ? <p className="error-text" role="alert">{t("settingsLoadFailed")}: {loadError}</p> : null}
+      {!info && !loadError ? <p role="status">{t("loading")}</p> : null}
+      {info && form ? (
+        <>
+          {info.load_error ? <p className="settings-notice warn" role="alert">{t("settingsFileUnreadable")}</p> : null}
+          <div className="subtabs" role="tablist" aria-label={t("settings")} ref={tabsRef} onKeyDown={onTabKey}>
+            {TABS.map(([id, label]) => (
+              <button type="button" key={id} role="tab" id={`settings-tab-${id}`} aria-selected={tab === id} aria-controls="settings-panel" tabIndex={tab === id ? 0 : -1}
+                className={Object.keys(fieldErrors).some((field) => tabOf(field) === id) ? "wrong" : undefined} onClick={() => onTab(id)}>{t(label)}</button>
+            ))}
+          </div>
+          <div className="settings-panel" role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`} key={tab}>
+            {tab === "files" ? (
+              <>
             <GoogleConnection language={language} status={google} onStatus={setGoogle} />
 
             <section className="settings-section" aria-labelledby="settings-drawings">
@@ -362,7 +412,9 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                 </label>
               </fieldset>
             </section>
-
+              </>
+            ) : null}
+            {tab === "camera" ? (
             <section className="settings-section" aria-labelledby="settings-calibration">
               <h3 id="settings-calibration">{t("calTitle")}</h3>
               <p className="hint">{t("calSummary")}</p>
@@ -371,7 +423,8 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                 <button type="button" onClick={() => setCalibrating(true)}>{t("calOpen")}</button>
               </div>
             </section>
-
+            ) : null}
+            {tab === "sam" ? (
             <section className="settings-section" aria-labelledby="settings-sam">
               <h3 id="settings-sam">{t("samSection")}</h3>
               <div className="settings-field">
@@ -405,7 +458,10 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
               </div>
               <p className="hint">{t("samChangeWarning")}</p>
             </section>
-
+            ) : null}
+            {tab === "daily" ? <DailyCheckSection language={language} form={form} errors={fieldErrors} mmPerPx={calibration?.scale_use.mm_per_px ?? 0} onCalibration={() => onTab("camera")} onChange={update} /> : null}
+            {tab === "assistant" ? <AssistantSection language={language} form={form} saved={info.settings} onChange={update} /> : null}
+            {tab === "program" ? (
             <section className="settings-section" aria-labelledby="settings-program">
               <h3 id="settings-program">{t("programSection")}</h3>
               <dl className="settings-facts">
@@ -422,16 +478,18 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                 <p className="hint" id="settings-auto-update-help">{t("autoUpdateHelp")}</p>
               </div>
             </section>
-          </>
-        ) : null}
-        {saveError ? <p className="error-text" role="alert">{saveError}</p> : null}
-        <div className="dialog-actions">
-          <button onClick={onClose} disabled={saving}>{t(form ? "cancel" : "close")}</button>
-          {form ? <button className="primary-action" onClick={() => void save()} disabled={saving}>{t(saving ? "saving" : "saveSettings")}</button> : null}
-        </div>
-      </div>
-    </div>
-    {/* Beside the settings dialog, not inside it: unsaved settings stay as they are. */}
+            ) : null}
+          </div>
+          <div className="settings-save">
+            {saveError ? <p className="error-text" role="alert">{saveError}</p>
+              : <p role="status">{dirty ? t("settingsUnsaved") : savedNow ? t("settingsSaved") : ""}</p>}
+            <button type="button" onClick={discard} disabled={!dirty || saving}>{t("settingsDiscard")}</button>
+            <button type="button" className="primary-action" onClick={() => void save()} disabled={!dirty || saving}>{t(saving ? "saving" : "saveSettings")}</button>
+          </div>
+        </>
+      ) : null}
+    </section>
+    {/* Unsaved settings stay as they are behind it. */}
     {calibrating ? <CalibrationDialog language={language} hasSamples={hasSamples} onClose={() => { setCalibrating(false); onCalibrationClosed(); }} /> : null}
     </>
   );

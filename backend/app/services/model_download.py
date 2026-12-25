@@ -53,6 +53,7 @@ class ModelDownloads:
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
         self._state: dict[str, Any] | None = None
+        self._before = 0  # bytes of the files that are finished already, when several belong together
 
     def status(self) -> dict[str, Any] | None:
         """The running or the last download; None before the first one."""
@@ -61,12 +62,16 @@ class ModelDownloads:
 
     def start(self, spec: SamModelSpec) -> bool:
         """False when another download is still running."""
+        return self._begin(spec.id, spec.size, lambda: self._get_model(spec))
+
+    def _begin(self, name: str, total: int, work: Callable[[], None]) -> bool:
         with self._lock:
             if self._thread and self._thread.is_alive():
-                return self._state is not None and self._state["model"] == spec.id
+                return self._state is not None and self._state["model"] == name
             self._cancel.clear()
-            self._state = {"model": spec.id, "state": "running", "received": 0, "total": spec.size, "code": ""}
-            self._thread = threading.Thread(target=self._run, args=(spec,), name="model-download", daemon=True)
+            self._before = 0
+            self._state = {"model": name, "state": "running", "received": 0, "total": total, "code": ""}
+            self._thread = threading.Thread(target=self._run, args=(name, total, work), name="model-download", daemon=True)
             self._thread.start()
             return True
 
@@ -82,32 +87,41 @@ class ModelDownloads:
             if self._state:
                 self._state.update(values)
 
-    def _run(self, spec: SamModelSpec) -> None:
-        part = part_path(spec)
+    def _get_model(self, spec: SamModelSpec) -> None:
+        self._get_file(spec, part_path(spec), checkpoint_path(spec))
+
+    def _get_file(self, spec: Any, part: Path, target: Path) -> None:
+        """`spec` has url, size and sha256. The target exists only when all of that is right."""
         try:
             self._download(spec, part)
             self._update(state="checking")
             self._verify(spec, part)
-            os.replace(part, checkpoint_path(spec))
         except _Canceled:
             part.unlink(missing_ok=True)
+            raise
+        os.replace(part, target)
+
+    def _run(self, name: str, total: int, work: Callable[[], None]) -> None:
+        try:
+            work()
+        except _Canceled:
             self._update(state="canceled")
         except (DownloadProblem, OSError) as exc:
             if isinstance(exc, DownloadProblem):
                 code = exc.code
             else:
                 code = "no_space" if exc.errno == errno.ENOSPC else "not_writable"
-            log.warning("model %s was not downloaded: %s (%s)", spec.id, code, exc.__cause__ or exc)
+            log.warning("model %s was not downloaded: %s (%s)", name, code, exc.__cause__ or exc)
             self._update(state="failed", code=code)
         except Exception:
-            log.exception("model %s was not downloaded", spec.id)
+            log.exception("model %s was not downloaded", name)
             self._update(state="failed", code="server")
         else:
-            log.info("model %s downloaded", spec.id)
-            self._on_ready(spec.id)
-            self._update(state="done", received=spec.size)
+            log.info("model %s downloaded", name)
+            self._on_ready(name)
+            self._update(state="done", received=total)
 
-    def _download(self, spec: SamModelSpec, part: Path) -> None:
+    def _download(self, spec: Any, part: Path) -> None:
         part.parent.mkdir(parents=True, exist_ok=True)
         have = part.stat().st_size if part.is_file() else 0
         if have > spec.size:
@@ -133,7 +147,7 @@ class ModelDownloads:
                 if self._cancel.wait(self._waits[max(0, failures - 1)] if self._waits else 0):
                     raise _Canceled
 
-    def _fetch(self, client: httpx.Client, spec: SamModelSpec, part: Path, have: int) -> None:
+    def _fetch(self, client: httpx.Client, spec: Any, part: Path, have: int) -> None:
         headers = {"Accept-Encoding": "identity", **({"Range": f"bytes={have}-"} if have else {})}
         with client.stream("GET", spec.url, headers=headers, timeout=TIMEOUT) as response:
             if response.status_code == 200:
@@ -141,7 +155,7 @@ class ModelDownloads:
             elif response.status_code != 206 or not response.headers.get("content-range", "").startswith(f"bytes {have}-"):
                 raise DownloadProblem("server")
             with part.open("ab" if have else "wb") as out:
-                self._update(received=have)
+                self._update(received=self._before + have)
                 for chunk in response.iter_raw(CHUNK):
                     if self._cancel.is_set():
                         raise _Canceled
@@ -151,9 +165,9 @@ class ModelDownloads:
                         part.unlink()
                         raise DownloadProblem("damaged")
                     out.write(chunk)
-                    self._update(received=have)
+                    self._update(received=self._before + have)
 
-    def _verify(self, spec: SamModelSpec, part: Path) -> None:
+    def _verify(self, spec: Any, part: Path) -> None:
         digest = hashlib.sha256()
         with part.open("rb") as stream:
             while chunk := stream.read(4 * CHUNK):

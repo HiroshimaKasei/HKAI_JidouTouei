@@ -62,6 +62,8 @@ COVERAGE_GRID = (6, 4)  # columns x rows of the unrotated frame
 PLATE_MIN_CORNER_SHARE = 0.6
 MARGIN_RANGE = (-6.0, 12.0)  # squares
 MAX_OUTPUT_PX = 4096
+MAX_MM_PER_PX = 5.0
+SCALE_UNEVEN = 0.015  # the other side of the reference piece may be this far off before a warning
 
 
 class CalibrationError(Exception):
@@ -307,6 +309,15 @@ def _usable_plate(raw: Any) -> bool:
         return False
 
 
+def _usable_scale(raw: Any) -> bool:
+    try:
+        width, height = raw["image_size"]
+        texts = all(isinstance(raw[key], str) for key in ("id", "plate_id", "source", "camera_key", "created_at"))
+        return texts and 0 < float(raw["mm_per_px"]) <= MAX_MM_PER_PX and int(width) > 0 and int(height) > 0
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 class CalibrationService:
     def __init__(self, root: Path | None = None) -> None:
         self._root = root if root is not None else config.CALIBRATION_DIR
@@ -314,6 +325,8 @@ class CalibrationService:
         self.load_error = False
         self._lens = self._load("lens.json", _usable_lens)
         self._plate = self._load("plate.json", _usable_plate)
+        self._scale = self._load("scale.json", _usable_scale)
+        self._pending_scale: dict[str, Any] | None = None
         self._session = _LensSession()
         self._pending: _PendingPlate | None = None
         self._plan_cache: tuple[tuple[Any, ...], PlatePlan] | None = None
@@ -407,6 +420,52 @@ class CalibrationService:
             assert self._plate is not None
             plan = self._plan(self._plate, float(self._plate["margin_squares"]), frame.orientation_deg)
         return cv2.remap(frame.image, plan.maps[0], plan.maps[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+
+    # -- mm per pixel --
+    def scale(self, source: str, camera_key: str, size: tuple[int, int] | None, flattened: bool) -> dict[str, Any]:
+        """States as in `flattening`. `mm_per_px` is 0 unless it was measured in pictures like this one: the same camera
+        and picture size, flattened by the same plate reference or not at all. Rotation and crop do not change it."""
+        with self._lock:
+            if self._scale is None:
+                return {"state": "none", "code": "scale_missing", "mm_per_px": 0.0}
+            code = self._mismatch(self._scale, source, camera_key, size)
+            if not code and self._scale["plate_id"] != (self.plate_id() if flattened else ""):
+                code = "plate_changed"
+            return {"state": "problem" if code else "on", "code": code, "mm_per_px": 0.0 if code else float(self._scale["mm_per_px"])}
+
+    def mm_per_px(self, frame: NativeFrame, flattened: bool) -> float:
+        return self.scale(frame.source, frame.camera_key, frame.size, flattened)["mm_per_px"]
+
+    def propose_scale(self, frame: NativeFrame, flattened: bool, side_px: float, other_px: float, size_mm: float, other_size_mm: float) -> dict[str, Any]:
+        """From the measured reference piece. It is used after `save_scale` only."""
+        mm_per_px = float(f"{size_mm / side_px:.6g}")
+        if mm_per_px > MAX_MM_PER_PX:
+            raise CalibrationError("scale_too_small")
+        other_mm = other_px * mm_per_px
+        with self._lock:
+            self._pending_scale = {
+                "id": _new_id(),
+                "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "source": frame.source,
+                "camera_key": frame.camera_key,
+                "camera_name": frame.camera_name,
+                "image_size": list(frame.size),
+                "plate_id": self.plate_id() if flattened else "",
+                "mm_per_px": mm_per_px,
+                "side_px": side_px,
+                "size_mm": size_mm,
+            }
+        # The piece lies flat and the camera looks straight down only when both sides give the same scale.
+        uneven = abs(other_mm / other_size_mm - 1) > SCALE_UNEVEN
+        return {"mm_per_px": mm_per_px, "size_mm": size_mm, "other_mm": round(other_mm, 2), "other_size_mm": other_size_mm,
+                "warnings": ["scale_uneven"] if uneven else []}
+
+    def save_scale(self) -> None:
+        with self._lock:
+            if self._pending_scale is None:
+                raise CalibrationError("no_pending_scale")
+            self._write("scale.json", self._pending_scale, keep_previous=True)
+            self._scale, self._pending_scale = self._pending_scale, None
 
     # -- lens step --
     def _describe_detection(self, detection: BoardDetection, frame: NativeFrame) -> dict[str, Any]:
@@ -644,6 +703,7 @@ class CalibrationService:
                 "lens": self._summary(self._lens, lens_keys),
                 "plate": self._summary(self._plate, (
                     "id", "created_at", "source", "camera_name", "lens_id", "n_corners", "rms_px", "margin_squares", "enabled")),
+                "scale": self._summary(self._scale, ("id", "created_at", "source", "camera_name", "mm_per_px", "side_px", "size_mm")),
                 "session": {
                     "views": len(session.views),
                     "min_views": MIN_VIEWS,

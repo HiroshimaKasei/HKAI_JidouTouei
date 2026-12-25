@@ -37,6 +37,14 @@ class SettingsUpdate(BaseModel):
     sam_device: str | None = None
     auto_outline: bool | None = None
     auto_update: bool | None = None
+    assistant_enabled: bool | None = None
+    assistant_operate: bool | None = None
+    mcp_enabled: bool | None = None
+    mcp_operate: bool | None = None
+    daily_size_mm: float | None = None
+    daily_other_mm: float | None = None
+    daily_tolerance_mm: float | None = None
+    daily_area: list[float] | None = None
     drawing_source: str | None = None
     google_drawings_folder: str | None = None
     google_export_folder: str | None = None
@@ -169,6 +177,7 @@ def update_settings(
     if (saved.google_export_folder, saved.export_result_pdf, saved.export_archive) != (
             current.google_export_folder, current.export_result_pdf, current.export_archive):
         app_state.google.uploads.kick(failed_too=True)
+    app_state.assistant.apply(saved, current)
     payload = _describe()
     payload["sam_changed"] = sam_changed
     return payload

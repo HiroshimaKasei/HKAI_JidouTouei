@@ -4,7 +4,7 @@
 
 ## はじめに ｜ 日本語の操作手順書
 
-**[図でわかる操作手順書（PDF・全10ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
+**[図でわかる操作手順書（PDF・全12ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
 
 | やりたいこと | ページ |
 |---|---|
@@ -17,6 +17,8 @@
 | 図面フォルダー・保存先・モデルを設定する | 7 |
 | カメラを選ぶ・向きと明るさを合わせる・正方形に切り抜く | 8 |
 | カメラを校正する・Google ドライブにつなぐ | 9・10 |
+| 毎朝の日常点検（9 × 10 mm の基準片）・大きさの校正 | 11 |
+| あい-ちゃんに聞く・頼む | 12 |
 
 The PDF is self-contained and prints on A4 landscape. To read the HTML offline, keep the guide's `assets` folder beside it. All pictured inspection data is synthetic.
 
@@ -35,11 +37,16 @@ The current UI uses **Camera | PDF Overlay | Inspector** resizable panels. Langu
 - Local project save/load, `.hkai` archive import and downloads for saved archives and generated PDFs; source PDF, PNG captures/masks and DXF.
 - Undo/redo for sample editing and numeric placement in display pixels. Hidden samples remain editable but are omitted from PDF output; their contour DXF is retained.
 - A program window (Microsoft Edge WebView2) with a Desktop icon. It checks GitHub for a new version at every start and works without internet too. The server answers this PC only.
-- Settings dialog: drawing folder with search by part number, copy-to folder for saved results, SAM model and compute device, automatic update. Both folders can be Google Drive for desktop folders; that program does the syncing, not this app.
+- Three pages in the header: 投影検査 (inspection), 日常点検 (daily check) and 設定 (settings, with a tab for each subject). An open inspection stays as it is behind the others.
+- Daily check of the camera with a reference piece of 9 × 10 mm: SAM finds it inside a frame, a rectangle is fitted to its edges, and the 10 mm side has to be 10 mm within the tolerance. The 9 mm side only tells the sides apart and that it is the right piece. See [Daily check](#daily-check).
+- Left-right mirror for each sample (**左右反転**), for a drawing that shows the other side of the part. The result PDF is mirrored in the same way.
+- AI-chan, an assistant that runs on this PC's graphics card only, use of the graphics memory in the status bar, and an MCP server for other AI agents on this PC. All off by default. See [Assistant and MCP](#assistant-and-mcp).
+- Settings: drawing folder with search by part number, copy-to folder for saved results, SAM model and compute device, automatic update. Both folders can be Google Drive for desktop folders; that program does the syncing, not this app.
 - Google Drive after signing in with a Google account: pick drawing PDFs from a Drive folder, send the result PDF and the editable `.hkai` to another one after each save, and open a `.hkai` from Drive again to keep editing. See [Google Drive setup](#google-drive-setup). Tested against a simulated Google only so far.
 - Automatic outline: after a capture the app finds the one part in the middle and proposes its outline; the operator checks it and accepts it, or corrects it with clicks. It can be switched off in Settings. Measured on synthetic pictures only so far.
-- Camera page in Settings, as in HKAI_AIKENSA: choose the camera by serial number, turn the picture by 0/90/180/270°, and set exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction with the live picture beside them. Saved values are kept per camera and applied at every start. A part of the picture can be cropped, by default a square: drag it on the live picture or type its size. Works with and without calibration.
-- Camera calibration on the same page with the A3 ChArUco board of HKAI_AIKENSA (24×16, `DICT_4X4_250`): first the lens, then the same board on the plate as the reference that flattens and crops every capture. The printable board PDF is on that page. It straightens pictures; it is not a dimensional calibration.
+- Camera page in Settings (tab カメラ・校正), as in HKAI_AIKENSA: choose the camera by serial number, turn the picture by 0/90/180/270°, and set exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction with the live picture beside them. Saved values are kept per camera and applied at every start. A part of the picture can be cropped, by default a square: drag it on the live picture or type its size. Works with and without calibration.
+- Camera calibration on the same page with the A3 ChArUco board of HKAI_AIKENSA (24×16, `DICT_4X4_250`): first the lens, then the same board on the plate as the reference that flattens and crops every capture. The printable board PDF is on that page. These two steps only straighten the picture.
+- Size calibration on the same page (step 5): the 10 mm side of a 9 × 10 mm reference piece tells how many mm one pixel is. Outlines captured after it are drawn at **true size** on the drawing: enter the scale of the drawing (5 for 5:1) instead of trying a factor. The daily check uses the same value. See [Size calibration](#size-calibration-and-true-size).
 
 ### Not available yet
 
@@ -52,8 +59,8 @@ Done once by an administrator, on the inspection PC:
 1. In the [Google Cloud console](https://console.cloud.google.com/) create a project with the company account and enable the **Google Drive API**.
 2. On the OAuth consent screen choose the audience **Internal** (Google Workspace). With *External* in testing, Google ends every sign-in after 7 days.
 3. Under Credentials create an OAuth client ID of the type **Desktop app** and download its JSON file.
-4. In AI自動投影 open 設定 → Google ドライブへの接続, load the JSON file and press **Google でサインイン**. Use an account that can read the drawing folder and add files to the results folder; a shared account is better than a personal one.
-5. Choose the drawing folder and the results folder in the same dialog and save the settings.
+4. In AI自動投影 open 設定 → 図面・保存 → Google ドライブへの接続, load the JSON file and press **Google でサインイン**. Use an account that can read the drawing folder and add files to the results folder; a shared account is better than a personal one.
+5. Choose the drawing folder and the results folder on the same page and save the settings.
 
 Google asks for access to all of Drive, because results are saved into a folder that already exists. The app reads the drawing folder, creates and updates its own files in the results folder, and deletes nothing. The sign-in is stored in `data/google/`, encrypted for the Windows user that runs the server; it does not work for another Windows user or PC. A Workspace administrator may have to allow the client if Drive access is restricted.
 
@@ -61,7 +68,7 @@ Google asks for access to all of Drive, because results are saved into a folder 
 
 - **Windows 11**, Git, Node.js **20+** and Python **3.11 recommended**; setup installs what is missing.
 - Imaging Source **DFK 33UX178** camera and matching ImagingControl4 driver/SDK for camera work. Tests without hardware cannot verify USB acquisition.
-- A SAM model file. Press **Download** next to the model in Settings (SAM ViT-B, the default, is 375 MB); the file comes from Meta and is used only when its size and SHA-256 are right. An interrupted download continues where it stopped. Without internet on the PC, place the file in `models/` yourself (never committed): ViT-B `sam_vit_b_01ec64.pth`, SAM ViT-L `sam_vit_l_0b3195.pth`, ViT-H `sam_vit_h_4b8939.pth`, and SAM 2.1 `sam2.1_hiera_tiny.pt` / `_small.pt` / `_base_plus.pt` / `_large.pt`. SAM 2.1 also needs Meta's `sam2` package, which is optional and not in `requirements.txt`: with Git installed, set `SAM2_BUILD_CUDA=0` and run `.venv\Scripts\python.exe -m pip install "git+https://github.com/facebookresearch/sam2.git"` (the PyPI package named `sam2` is a third-party copy). Checkpoints come from `https://dl.fbaipublicfiles.com/segment_anything_2/092824/<file>`. Only SAM 2.1 Tiny on CPU has been run, on the development PC with synthetic images. SAM 3 is not supported: it needs Python 3.12+, a CUDA GPU and gated checkpoints.
+- A SAM model file. Press **Download** next to the model in Settings (SAM ViT-B, the default, is 375 MB); the file comes from Meta and is used only when its size and SHA-256 are right. An interrupted download continues where it stopped. Without internet on the PC, place the file in `models/` yourself (never committed): ViT-B `sam_vit_b_01ec64.pth`, SAM ViT-L `sam_vit_l_0b3195.pth`, ViT-H `sam_vit_h_4b8939.pth`, and SAM 2.1 `sam2.1_hiera_tiny.pt` / `_small.pt` / `_base_plus.pt` / `_large.pt`. SAM 2.1 also needs Meta's `sam2` package, which setup installs (the PyPI package named `sam2` is a third-party copy). Checkpoints come from `https://dl.fbaipublicfiles.com/segment_anything_2/092824/<file>`. Only SAM 2.1 Tiny has been run, on the development PC with synthetic images. SAM 3 is not supported: it needs Python 3.12+, a CUDA GPU and gated checkpoints.
 - For the graphics card (NVIDIA): a driver from 570.65 (or 560.76, with an older PyTorch build). `bat\setup.bat` finds the card and installs the PyTorch that can use it, about 3 GB, once. On a PC that was set up before 25 December 2026, close the program and run `bat\setup.bat` once more: until then SAM runs on the CPU, and Settings says so. A start never downloads this part. Without a card SAM runs on the CPU (`SAM_DEVICE=auto`).
 - The package for the SAM 2.1 models is installed by setup too, and tried once at the next start after an update. The program works without it.
 
@@ -75,7 +82,7 @@ Google asks for access to all of Drive, because results are saved into a folder 
    - connects a folder that came from a ZIP to GitHub, so that it can update itself,
    - creates or reuses `.venv`, installs the pinned packages and builds the screens,
    - puts **AI自動投影** with the smiling camera icon on the Desktop.
-3. Start the program and download SAM ViT-B in Settings, section 輪郭の切り出し（SAM）. Outlines need it.
+3. Start the program and download SAM ViT-B in Settings, tab 輪郭（SAM）. Outlines need it.
 4. For live capture install the vendor's driver (IC4 GenTL Driver for USB3Vision Devices) and plug in the DFK. The Python package is not a USB driver.
 
 Setup never touches `data/` or `models/`, never replaces an unsuitable `.venv` and does not change the firewall. Correct a reported error and run it again. After moving the folder, double-click [bat\create-desktop-shortcut.bat](bat/create-desktop-shortcut.bat).
@@ -100,13 +107,63 @@ The GitHub repository can be read without signing in, so the PCs need no passwor
 2. Inspect live camera or **Open Image / 画像を開く**, then **Capture / 撮影**.
 3. On frozen image, left click to add positive prompts; right click for negative prompts; select a SAM candidate and **Accept Mask / マスクを確定**.
 4. In the center PDF, drag accepted samples to translate, right-drag to rotate. New samples inherit the **previous sample's position/rotation**; don't auto-center them.
-5. In the right inspector, choose sample visibility, line colors, solid/dashed/dash-dot type and width, plus the existing overlay scale.
+5. In the right inspector, choose sample visibility, line colors, solid/dashed/dash-dot type and width, and the size: **実寸で重ねる** with the scale of the drawing, or a typed factor for outlines without the size calibration.
 6. **Save / 保存** persists to `data/projects/<project_id>/` on this PC. Download links appear for successfully generated artifacts. A PDF export failure is reported separately from the editable project save. Changes made while saving remain unsaved.
 7. **Load / 読み込み** opens the local project picker. **Import project** accepts a `.hkai` archive; an existing project ID is not overwritten.
 
 An active capture and unfinished segmentation are temporary and are **not** saved in the project. Accept a mask as a sample, then save the project; the application warns before discarding active work. Undo history is local to the current session.
 
 **Recenter Contour** pans the PDF viewport to the selected contour without changing its saved placement or zoom.
+
+## Size calibration and true size
+
+Once, after the lens and plate calibration, and again after the camera, the lens or the plate changed: 設定 → カメラ・校正 → カメラの設定と校正を開く → **⑤ 大きさの校正**.
+
+1. Lay the 9 × 10 mm piece flat where the parts lie and put the blue frame around it.
+2. Press **基準片を測る**. The lines have to lie on the edges, the thick ones on the 10 mm side. The size of the 9 mm side is shown as a check.
+3. Press **この大きさを登録する**.
+
+The value belongs to the camera, the picture size and the plate reference it was measured with. With any other picture it is not used, and the program says why. Every outline keeps the value of its own capture, so a later calibration does not change accepted outlines.
+
+In the inspector, **実寸で重ねる** draws an outline as large as it is on the drawing: mm per pixel × scale of the drawing, on the paper size of the PDF. Enter the scale of the title block (5 for 5:1, 0.5 for 1:2). A PDF whose paper is not that of the original drawing needs the reduction multiplied in. Older inspections keep their typed factor.
+
+This is no guarantee of dimensions. Only surfaces at the height of the piece have the right size. An error of the 10 mm side grows with the part: 0.1 % is 0.1 mm on 100 mm. The outline itself comes from SAM and ran 2 to 3 pixels inside the edge in a test (30.25 mm instead of 30.30 mm).
+
+## Daily check
+
+Once per day, before the first inspection: open **日常点検**, put the 9 × 10 mm piece into the yellow frame, press **測定する**. The page shows OK or NG in large letters with the measured 10 mm side, and what to do after an NG. The tab shows today's result (未点検 / OK / NG). It does not block inspections.
+
+It needs the size calibration above. The size of the piece, the tolerance (±0.1 mm at first; choose what your quality rules ask for) and the frame are in 設定 → 日常点検.
+
+Results are kept in `data/daily_check/history.jsonl`. Measured on synthetic pieces so far (within 0.11 px of the true size), not with a real piece under the DFK 33UX178.
+
+## Assistant and MCP
+
+**AI-chan** (from HKAI_AIKENSA, without its voice) answers questions about the program, saved inspections, drawings and today's daily check. When allowed, she captures, opens a drawing or a project, or saves, each time only after somebody presses はい on the screen. She cannot accept an outline, delete or change settings, and does not judge parts.
+
+- Switch on in 設定 → あい-ちゃん: **ダウンロード** (once, 3.4 GB: llama.cpp from GitHub and Qwen3.5 4B from Hugging Face, checked by SHA-256), then **あい-ちゃんを使う** and save. Questions and pictures do not leave the PC.
+- Needs an NVIDIA card with driver 551.61 or newer and about 3.4 GB of its memory. On an 8 GB card this fits beside Windows and SAM ViT-B, but not beside the AI-chan of HKAI_AIKENSA: switch on only one of them. While SAM works, she waits.
+
+**MCP** lets agents on this PC, such as Claude Code or Claude Desktop, look up the same things, and operate after はい if that is allowed too. What they read can go to the company behind the agent; pictures are not given out. Switch it on in 設定 → あい-ちゃん, then
+
+```powershell
+claude mcp add --transport http hkai-projection http://127.0.0.1:8020/mcp
+```
+
+Claude Desktop starts a small bridge instead (`claude_desktop_config.json`, with the folder of this program):
+
+```json
+{
+  "mcpServers": {
+    "hkai-projection": {
+      "command": "C:\\path\\to\\HKAI_JidouTouei\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\path\\to\\HKAI_JidouTouei\\backend\\mcp_connect.py"]
+    }
+  }
+}
+```
+
+The real language model has not been run in this program yet; everything around it was tested with a stand-in.
 
 ## Repository map
 
@@ -126,6 +183,10 @@ frontend/src/
     CameraSection.tsx         camera choice, rotation and picture values
     CropSection.tsx           crop of the picture, a square by default
     CalibrationDialog.tsx     camera page with lens and plate calibration
+    SettingsPage.tsx          settings with a tab for each subject
+    DailyCheckPage.tsx        daily check with the 9 x 10 mm reference piece
+    ScaleSection.tsx          size calibration with the same piece
+    AssistantFloat.tsx, AssistantChat.tsx, aichan/   AI-chan on the page and her chat
   styles.css                  corporate colors, resizing, responsive layout
 backend/
   app/main.py                 FastAPI app, this-PC-only check, static assets
@@ -133,6 +194,8 @@ backend/
   app/services/               camera, SAM, contour/DXF, PDF export, project, lock
   app/schemas/models.py       Pydantic project payloads
   app/desktop/                program window, loading page, single instance
+  app/assistant/              local language model, commands, MCP server, GPU memory
+  mcp_connect.py              MCP bridge for programs such as Claude Desktop
   run_server.py               server entry point
   tests/                      pytest tests
 bat/                          setup.bat, start.bat (Desktop icon), create-desktop-shortcut.bat

@@ -112,6 +112,19 @@ const apiMock = vi.hoisted(() => {
     frameUrl: vi.fn(() => "/api/camera/frame"),
     saveSettings: vi.fn(),
     getSamModels: vi.fn(),
+    getDailyCheck: vi.fn().mockRejectedValue(new Error("not needed")),
+    measureDailyPiece: vi.fn(),
+    getAssistantStatus: vi.fn().mockRejectedValue(new Error("not needed")),
+    getAssistantSetup: vi.fn().mockRejectedValue(new Error("not needed")),
+    reportScreen: vi.fn(),
+    askAssistant: vi.fn(),
+    stopAssistant: vi.fn(),
+    forgetAssistant: vi.fn(),
+    answerAssistantCard: vi.fn(),
+    finishAssistantCard: vi.fn(),
+    downloadAssistant: vi.fn(),
+    cancelAssistantDownload: vi.fn(),
+    retryAssistant: vi.fn(),
     downloadSamModel: vi.fn(),
     cancelSamModelDownload: vi.fn(),
     browseFolders: vi.fn(),
@@ -128,7 +141,7 @@ function settingsInfo(overrides: { drawingsConfigured?: boolean; selection?: "bo
     settings: {
       drawings_dir: configured ? "D:\\drawings" : "", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: overrides.selection ?? "both", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: overrides.autoOutline ?? false, auto_update: true, drawing_source: overrides.drive ? "google" : "local",
+      auto_outline: overrides.autoOutline ?? false, auto_update: true, assistant_enabled: false, assistant_operate: false, mcp_enabled: false, mcp_operate: false, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: overrides.drive ? "google" : "local",
       google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
     folders: {
@@ -152,7 +165,7 @@ apiMock.getSettings.mockResolvedValue(settingsInfo());
 apiMock.getCalibration.mockResolvedValue({
   source: "camera", board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
   lens: null, plate: null, session: { views: 0, min_views: 8, coverage: [[0]], solved: null },
-  flattening: { state: "none", code: "lens_missing" }, margin_range: [-6, 12], load_error: false,
+  flattening: { state: "none", code: "lens_missing" }, scale: null, scale_use: { state: "none", code: "scale_missing", mm_per_px: 0 }, margin_range: [-6, 12], load_error: false,
 });
 
 vi.mock("./api", () => apiMock);
@@ -170,6 +183,101 @@ async function createSample(): Promise<void> {
   fireEvent.click(screen.getByRole("button", { name: "Accept Mask" }));
   await waitFor(() => expect(screen.getByText("Sample 001 (P1)")).toBeInTheDocument());
 }
+
+const assistantStatus = (patch = {}) => ({
+  enabled: false, operate: false, mcp: false, state: "off", error: "", card: null, download: null,
+  graphics: { name: "NVIDIA GeForce RTX 4060", driver: "581.57", total_gb: 8, used_gb: 5.24, free_gb: 2.76, assistant_gb: 3.31, sam_gb: 0 },
+  ...patch,
+});
+const assistantCard = (action: string, args = {}) => ({
+  id: `card-${action}`, command: action, agent: "claude-code", own: false, text: { ja: "撮影しますか？", en: `Do it: ${action}?` }, action, args, left_s: 20, total_s: 20,
+});
+
+describe("AI-chan, agents and the graphics card", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.localStorage.setItem("hkai-language", "en");
+    vi.clearAllMocks();
+    apiMock.getUploads.mockResolvedValue({ enabled: false, counts: { waiting: 0, uploading: 0, blocked: 0, failed: 0 }, items: [] });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    document.elementsFromPoint = () => [];
+    apiMock.getAssistantStatus.mockResolvedValue(assistantStatus({ enabled: true, mcp: true, operate: true, state: "ready" }));
+    apiMock.reportScreen.mockResolvedValue(assistantStatus({ enabled: true, mcp: true, operate: true, state: "ready" }));
+    apiMock.finishAssistantCard.mockResolvedValue({ ok: true });
+    apiMock.answerAssistantCard.mockResolvedValue(true);
+    apiMock.saveProject.mockResolvedValue({});
+  });
+
+  it("shows the graphics memory also while she is off, and nothing without a graphics card", async () => {
+    apiMock.getAssistantStatus.mockResolvedValue(assistantStatus());
+    const { unmount } = render(<App />);
+    expect(await screen.findByText(/5\.2 \/ 8\.0 GB/)).toHaveAttribute("title", "NVIDIA GeForce RTX 4060 · free 2.8 GB · Ai-chan 3.3 GB");
+    expect(screen.queryByRole("button", { name: "Ai-chan" })).toBeNull();
+    expect(apiMock.reportScreen).not.toHaveBeenCalled();
+    unmount();
+    apiMock.getAssistantStatus.mockResolvedValue(assistantStatus({ graphics: null }));
+    render(<App />);
+    await waitFor(() => expect(apiMock.getAssistantStatus).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/GPU memory/)).toBeNull();
+  });
+
+  it("opens her window from the top and tells her what the page shows", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ai-chan" }));
+    expect(screen.getByLabelText("Type a question (Enter sends it)")).toHaveFocus();
+    await waitFor(() => expect(apiMock.reportScreen).toHaveBeenCalled());
+    expect(apiMock.reportScreen.mock.calls[0][0]).toMatchObject({ language: "en", drawing: "", samples: [], captured: false });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByLabelText("Type a question (Enter sends it)")).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask Ai-chan" })).toBeInTheDocument();
+  });
+
+  it("does what an agent asks only after Yes, the same way as the button, and says how it ended", async () => {
+    apiMock.reportScreen.mockResolvedValue(assistantStatus({ mcp: true, card: assistantCard("capture") }));
+    render(<App />);
+    expect(await screen.findByText("Question from claude-code")).toBeInTheDocument();
+    expect(apiMock.capture).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Yes" })).not.toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(apiMock.finishAssistantCard).toHaveBeenCalledWith("card-capture", true, ""));
+    expect(apiMock.capture).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Question from claude-code")).toBeNull();
+  });
+
+  it.each([
+    ["No", true],
+    ["Yes", false], // answered too late: the server no longer accepts it
+  ])("does nothing after %s when accepted is %s", async (button, accepted) => {
+    apiMock.answerAssistantCard.mockResolvedValue(accepted);
+    apiMock.reportScreen.mockResolvedValue(assistantStatus({ mcp: true, card: assistantCard("save") }));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: button }));
+    await waitFor(() => expect(apiMock.answerAssistantCard).toHaveBeenCalledWith("card-save", button === "Yes"));
+    await Promise.resolve();
+    expect(apiMock.saveProject).not.toHaveBeenCalled();
+    expect(apiMock.finishAssistantCard).not.toHaveBeenCalled();
+  });
+
+  it("reports a failure instead of claiming that it was done", async () => {
+    apiMock.saveProject.mockRejectedValueOnce(new Error("disk full"));
+    apiMock.reportScreen.mockResolvedValue(assistantStatus({ mcp: true, card: assistantCard("save") }));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(apiMock.finishAssistantCard).toHaveBeenCalledWith("card-save", false, "disk full"));
+  });
+
+  it("still asks before unsaved work is lost", async () => {
+    apiMock.reportScreen.mockResolvedValue(assistantStatus({ mcp: true }));
+    render(<App />);
+    await createSample();
+    apiMock.reportScreen.mockResolvedValue(assistantStatus({ mcp: true, card: assistantCard("open_project", { project_id: "loaded-project" }) }));
+    vi.mocked(window.confirm).mockReturnValue(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Yes" }, { timeout: 4000 }));
+    await waitFor(() => expect(apiMock.finishAssistantCard).toHaveBeenCalledWith("card-open_project", false, "cancelled on the screen"));
+    expect(apiMock.loadProject).not.toHaveBeenCalled();
+    expect(screen.getByText("Sample 001 (P1)")).toBeInTheDocument();
+  });
+});
 
 describe("App reliability regression", () => {
   beforeEach(() => {
@@ -298,6 +406,72 @@ describe("App reliability regression", () => {
     const secondPayload = apiMock.saveProject.mock.calls[1][1] as { samples: SampleData[] };
     expect(secondPayload.samples[0].transform.color).toBe(colorBefore);
     expect(secondPayload.samples[0].transform).toMatchObject({ tx: 123, ty: 456, rotationDeg: 37 });
+  });
+
+  it("mirrors in one undo step, passes it on to the next sample and keeps it when segmenting again", async () => {
+    render(<App />);
+    await createSample();
+    fireEvent.click(screen.getByRole("button", { name: "Move selected sample" }));
+    const mirror = () => screen.getByRole("button", { name: "Mirror (left-right)" });
+    const saved = async () => {
+      apiMock.saveProject.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(apiMock.saveProject).toHaveBeenCalled());
+      await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+      return (apiMock.saveProject.mock.calls[0][1] as { samples: SampleData[] }).samples;
+    };
+    const plain = (await saved())[0];
+    expect(plain.transform.mirrored).toBe(false);
+
+    fireEvent.click(mirror());
+    expect(mirror()).toHaveAttribute("aria-pressed", "true");
+    const mirrored = (await saved())[0];
+    expect(mirrored).toEqual({ ...plain, transform: { ...plain.transform, tx: expect.closeTo(123, 9), rotationDeg: -37, mirrored: true } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo edit" }));
+    expect((await saved())[0]).toEqual(plain);
+    fireEvent.click(screen.getByRole("button", { name: "Redo edit" }));
+    expect((await saved())[0]).toEqual(mirrored);
+
+    fireEvent.click(screen.getByRole("button", { name: "Capture" }));
+    await waitFor(() => expect(apiMock.prepareEmbedding).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Add Positive" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Accept Mask" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Accept Mask" }));
+    await waitFor(() => expect(screen.getByText("Sample 002 (P1)")).toBeInTheDocument());
+    const { tx, ty, rotationDeg } = mirrored.transform;
+    expect((await saved())[1].transform).toMatchObject({ tx, ty, rotationDeg, mirrored: true });
+
+    // The second one back to plain: the first keeps its own placement when it is segmented again.
+    fireEvent.click(mirror());
+    fireEvent.click(screen.getByRole("button", { name: "Sample 001 (P1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Redo Segmentation" }));
+    await waitFor(() => expect(apiMock.registerCaptureFile).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Add Positive" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Accept Mask" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Accept Mask" }));
+    await waitFor(async () => expect((await saved())[0].captureId).toBe("redo-1"));
+    const last = await saved();
+    expect(last[0].transform).toEqual(mirrored.transform);
+    expect(last[1].transform.mirrored).toBe(false);
+  });
+
+  it("loads mirrored samples and reads projects from before the option as not mirrored", async () => {
+    const loaded = await apiMock.loadProject();
+    apiMock.loadProject.mockClear();
+    apiMock.loadProject.mockResolvedValueOnce({
+      ...loaded,
+      samples: [loaded.samples[0], { ...loaded.samples[0], sample_id: "002", transform: { ...loaded.samples[0].transform, mirrored: true } }],
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    fireEvent.click(await screen.findByLabelText("loaded-project"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Load" })[1]);
+    await waitFor(() => expect(screen.getByText("Sample 002 (P1)")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(apiMock.saveProject).toHaveBeenCalled());
+    const { samples } = apiMock.saveProject.mock.calls[0][1] as { samples: SampleData[] };
+    expect(samples.map((s) => s.transform.mirrored)).toEqual([false, true]);
   });
 
   it("refines prediction with positive and negative points", async () => {
@@ -611,12 +785,14 @@ describe("settings and drawing folder", () => {
     render(<App />);
     await createSample();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open camera and calibration" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Camera" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open camera and calibration" }));
     const page = await screen.findByRole("dialog", { name: "Camera and calibration" });
     expect(await screen.findByText(/already has accepted contours/)).toBeInTheDocument();
     apiMock.getCameraStatus.mockClear();
     fireEvent.keyDown(page, { key: "Escape" });
     await waitFor(() => expect(apiMock.getCameraStatus).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Inspection" }));
     expect(screen.getByRole("button", { name: /Sample 001/, pressed: true })).toBeInTheDocument();
   });
 
@@ -710,20 +886,96 @@ describe("settings and drawing folder", () => {
     expect(await screen.findByText("Temporary capture and segmentation are not saved in the project")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    fireEvent.click(await screen.findByRole("radio", { name: "SAM 2.1 Tiny" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Outlining (SAM)" }));
+    fireEvent.click(screen.getByRole("radio", { name: "SAM 2.1 Tiny" }));
     apiMock.saveSettings.mockResolvedValue({ ...settingsInfo({ drawingsConfigured: true }), sam_changed: true });
     apiMock.getHealth.mockResolvedValue({ sam: { active_device: "cpu", model_loaded: false, model_label: "SAM 2.1 Tiny" } });
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(await screen.findByText("Settings saved")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Inspection" }));
     expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("discards the capture"));
     expect(apiMock.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ sam_model: "sam2.1_hiera_tiny" }));
     expect(screen.queryByText("Temporary capture and segmentation are not saved in the project")).not.toBeInTheDocument();
     expect(await screen.findByText(/SAM: CPU Idle · SAM 2.1 Tiny/)).toBeInTheDocument();
-    expect(screen.getByText("Settings saved")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose Drawing" })).toBeInTheDocument();
     expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
+  });
+});
+
+describe("pages", () => {
+  const today = { at: "2026-12-25T08:12:00+09:00", result: "ok", side_mm: 10.02, other_mm: 8.99, side_px: 200.4, other_px: 179.8, used: "width", size_mm: 10, other_size_mm: 9, mm_per_px: 0.05, tolerance_mm: 0.1 };
+  const daily = (patch = {}) => ({ size_mm: 10, other_size_mm: 9, mm_per_px: 0.05, tolerance_mm: 0.1, ready: true, scale_problem: "", area: [0.25, 0.25, 0.5, 0.5], today: null, history: [], ...patch });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMock.getUploads.mockResolvedValue({ enabled: false, counts: { waiting: 0, uploading: 0, blocked: 0, failed: 0 }, items: [] });
+    window.localStorage.setItem("hkai-language", "en");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    apiMock.getSettings.mockResolvedValue(settingsInfo());
+    apiMock.getDailyCheck.mockResolvedValue(daily());
+    apiMock.getCameraStatus.mockResolvedValue({ camera_name: "DFK", mode: "camera", camera_connected: true });
+  });
+  afterAll(() => apiMock.getDailyCheck.mockRejectedValue(new Error("not needed")));
+
+  it("keeps an open inspection behind the daily check and shows the result of today on the tab", async () => {
+    render(<App />);
+    await createSample();
+    const tab = await screen.findByRole("button", { name: "Daily check Not done" });
+    fireEvent.click(tab);
+    expect(tab).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: "Capture" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    apiMock.measureDailyPiece.mockResolvedValue({ ...today, outcome: "ok", recorded: true, status: daily({ today, history: [today] }) });
+    fireEvent.click(screen.getByRole("button", { name: "Measure" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Go to the inspection" }));
+    expect(screen.getByRole("button", { name: "Daily check OK" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Sample 001/, pressed: true })).toBeInTheDocument();
+  });
+
+  it("draws calibrated outlines at true size and saves the size with them", async () => {
+    window.localStorage.setItem("hkai.drawingScale", "2");
+    apiMock.saveProject.mockResolvedValue({});
+    apiMock.capture.mockResolvedValueOnce({ capture_id: "cap-1", width: 8, height: 8, mode: "camera", mm_per_px: 0.05, capture_png_hex: "89504e47" });
+    render(<App />);
+    await createSample();
+    const scale = screen.getByRole("spinbutton", { name: /Scale of the drawing/ });
+    expect(scale).toHaveValue(2);
+    fireEvent.change(scale, { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Draw at true size" }));
+    expect(screen.getByRole("spinbutton", { name: "Overlay Scale" })).toHaveValue(1);
+    fireEvent.click(screen.getByRole("button", { name: "Undo edit" }));
+    expect(screen.getByRole("spinbutton", { name: /Scale of the drawing/ })).toHaveValue(5);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(apiMock.saveProject).toHaveBeenCalled());
+    const saved = apiMock.saveProject.mock.calls[0][1] as { drawing_scale: number; overlay_scale: number; samples: SampleData[] };
+    expect([saved.drawing_scale, saved.overlay_scale, saved.samples[0].mmPerPx]).toEqual([5, 1, 0.05]);
+    expect(window.localStorage.getItem("hkai.drawingScale")).toBe("5");
+    // An older project was placed with a typed scale and keeps it.
+    apiMock.loadProject.mockResolvedValueOnce({ ...(await apiMock.loadProject()), overlay_scale: 1.4 });
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    fireEvent.click(await screen.findByLabelText("loaded-project"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Load" })[1]);
+    await waitFor(() => expect(screen.getByRole("spinbutton", { name: "Overlay Scale" })).toHaveValue(1.4));
+    expect(screen.getByRole("checkbox", { name: "Draw at true size" })).not.toBeChecked();
+    window.localStorage.removeItem("hkai.drawingScale");
+  });
+
+  it("asks before unsaved settings are left, and leads from the daily check to the calibration", async () => {
+    apiMock.getDailyCheck.mockResolvedValue(daily({ ready: false, scale_problem: "scale_missing", mm_per_px: 0 }));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Daily check" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open camera and calibration settings" }));
+    expect(await screen.findByRole("tab", { name: "Camera", selected: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Daily check" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Side used for the check" }), { target: { value: "12" } });
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole("button", { name: "Inspection" }));
+    expect(screen.getByRole("spinbutton", { name: "Side used for the check" })).toHaveValue(12);
+    fireEvent.click(screen.getByRole("button", { name: "Inspection" }));
+    expect(screen.getByRole("button", { name: "Capture" })).toBeInTheDocument();
+    expect(window.confirm).toHaveBeenCalledTimes(2);
   });
 });
 

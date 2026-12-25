@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 import json
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -43,6 +44,19 @@ class AppSettings:
     auto_outline: bool = True
     # Look for updates on GitHub at every start (read by scripts/update.ps1).
     auto_update: bool = True
+    # AI-chan on this PC, and whether she may propose operations (each one is confirmed on the screen).
+    assistant_enabled: bool = False
+    assistant_operate: bool = False
+    # The same commands for agents on this PC, at /mcp.
+    mcp_enabled: bool = False
+    mcp_operate: bool = False
+    # 日常点検: the reference piece in front of the camera, a rectangle of 9 x 10 mm. Its 10 mm side is measured; the other
+    # one tells the sides apart.
+    daily_size_mm: float = 10.0
+    daily_other_mm: float = 9.0
+    daily_tolerance_mm: float = 0.1
+    # Where the piece lies: x, y, width, height as shares of the whole picture. Empty = around the middle.
+    daily_area: list[float] = field(default_factory=list)
     drawing_source: str = "local"
     google_drawings_folder: str = ""
     google_drawings_path: str = ""
@@ -54,6 +68,26 @@ class SettingsValidationError(ValueError):
     def __init__(self, errors: list[dict[str, str]]) -> None:
         super().__init__("Invalid settings")
         self.errors = errors
+
+
+# Smallest and largest value; the size of the measured side bounds the tolerance too.
+DAILY_LIMITS = {"daily_size_mm": (0.5, 500.0), "daily_other_mm": (0.5, 500.0), "daily_tolerance_mm": (0.01, 10.0)}
+
+
+def clean_area(value: Any) -> list[float]:
+    """The frame of the daily check inside the picture, or [] when it is not a usable one."""
+    try:
+        x, y, w, h = (float(number) for number in value)
+    except (TypeError, ValueError):
+        return []
+    usable = all(map(math.isfinite, (x, y, w, h))) and min(x, y) >= -1e-6 and min(w, h) >= 0.02 and x + w <= 1.000001 and y + h <= 1.000001
+    return [round(max(0.0, number), 6) for number in (x, y, w, h)] if usable else []
+
+
+def _same_kind(value: Any, default: Any) -> bool:
+    if isinstance(default, float):  # JSON writes 10.0 as 10
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return isinstance(value, type(default))
 
 
 def clean_folder_text(value: str) -> str:
@@ -126,13 +160,16 @@ class SettingsService:
             default = getattr(defaults, item.name)
             # Unknown or wrongly typed values fall back to the default so a hand
             # edit can never stop the server from starting.
-            values[item.name] = value if isinstance(value, type(default)) else default
+            values[item.name] = value if _same_kind(value, default) else default
         if values["drawing_selection"] not in DRAWING_SELECTION_MODES:
             values["drawing_selection"] = defaults.drawing_selection
         if values["sam_device"] not in SAM_DEVICES:
             values["sam_device"] = defaults.sam_device
         if values["drawing_source"] not in DRAWING_SOURCES:
             values["drawing_source"] = defaults.drawing_source
+        for name, (low, high) in DAILY_LIMITS.items():
+            values[name] = float(values[name]) if low <= values[name] <= high else getattr(defaults, name)
+        values["daily_area"] = clean_area(values["daily_area"])
         return AppSettings(**values)
 
     def get(self) -> AppSettings:
@@ -147,7 +184,7 @@ class SettingsService:
         for key, value in patch.items():
             if key not in values or value is None:
                 continue
-            if not isinstance(value, type(values[key])):
+            if not _same_kind(value, values[key]):
                 errors.append({"field": key, "code": "invalid_choice"})
                 continue
             values[key] = value
@@ -169,6 +206,14 @@ class SettingsService:
             errors.append({"field": "drawing_selection", "code": "invalid_choice"})
         if values["drawing_source"] not in DRAWING_SOURCES:
             errors.append({"field": "drawing_source", "code": "invalid_choice"})
+        for name, (low, high) in DAILY_LIMITS.items():
+            if not low <= values[name] <= high or (name == "daily_tolerance_mm" and values[name] >= values["daily_size_mm"]):
+                errors.append({"field": name, "code": "out_of_range"})
+            values[name] = float(values[name])
+        if values["daily_area"]:
+            values["daily_area"] = clean_area(values["daily_area"])
+            if not values["daily_area"]:
+                errors.append({"field": "daily_area", "code": "invalid_choice"})
         if values["sam_device"] not in SAM_DEVICES:
             errors.append({"field": "sam_device", "code": "invalid_choice"})
         if errors:

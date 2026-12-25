@@ -22,6 +22,8 @@
   --color-on-primary: #fff;
   --color-pending-background: #fff1d9;
   --color-pending-text: #784300;
+  --color-ok-background: #def5e8;
+  --color-ng-background: #fde7e4;
   --color-backdrop: rgb(20 30 26 / 48%);
   --shadow-overlay: 0 4px 16px rgb(33 49 45 / 22%);
   /* Prompt markers sit on the camera image, so they do not follow the theme. */
@@ -53,6 +55,8 @@
   --color-primary-text: #8fc3de;
   --color-pending-background: #4a3410;
   --color-pending-text: #ffd595;
+  --color-ok-background: #143a29;
+  --color-ng-background: #4a1f1b;
   --color-backdrop: rgb(0 0 0 / 62%);
   --shadow-overlay: 0 4px 20px rgb(0 0 0 / 55%);
   color-scheme: dark;
@@ -80,6 +84,7 @@ input[type="color"] { width: 42px; padding: 3px !important; }
 input[aria-invalid="true"] { border-color: var(--color-danger) !important; }
 .action-btn input[type="file"], .test-upload input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .action-btn { text-decoration: none; }
+.download-link { gap: 5px; }
 .action-btn:has(input:disabled) { opacity: .6; cursor: not-allowed; }
 
 .app-root { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; min-width: 0; overflow: hidden; }
@@ -163,6 +168,7 @@ input[aria-invalid="true"] { border-color: var(--color-danger) !important; }
 .hex-input { width: 90px; }
 .line-preview { width: 56px; height: 12px; }
 .transform-readout { margin-top: 8px; font-variant-numeric: tabular-nums; line-height: 1.8; }
+.transform-readout button[aria-pressed="true"] { color: var(--color-primary-text); border-color: var(--color-primary); background: var(--color-primary-soft); font-weight: 700; }
 .empty-state { margin: 8px 0; color: var(--color-text-secondary); }
 
 .dialog-backdrop { position: fixed; z-index: 10; inset: 0; display: grid; place-items: center; padding: 16px; background: var(--color-backdrop); }
@@ -175,9 +181,6 @@ input[aria-invalid="true"] { border-color: var(--color-danger) !important; }
 
 /* Settings dialog, drawing picker and the main-PC folder chooser. */
 .pdf-open-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.settings-button { gap: 5px; }
-.settings-button svg { flex: none; }
-.dialog.settings-dialog { width: min(780px, 100%); max-height: 100%; }
 .dialog.drawing-dialog { width: min(620px, 100%); }
 .dialog-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; font-weight: 600; }
 .dialog-field input { font-weight: 400; }
@@ -277,7 +280,7 @@ input[aria-invalid="true"] { border-color: var(--color-danger) !important; }
 .google-setup { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 6px; line-height: 1.6; }
 .google-setup summary { cursor: pointer; font-weight: 600; }
 .google-setup ol { margin: 8px 0; padding-left: 22px; }
-.settings-dialog a, .drive-state a { color: var(--color-primary-text); }
+.settings-page a, .drive-state a { color: var(--color-primary-text); }
 .settings-notice p { margin: 0 0 8px; }
 .drive-link { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 10px; }
 .drive-link label { display: flex; flex: 1 1 260px; flex-direction: column; gap: 4px; font-size: 13px; }
@@ -293,7 +296,123 @@ input[aria-invalid="true"] { border-color: var(--color-danger) !important; }
 .outline-message.ok { border-left-color: var(--color-success); }
 .outline-message.check { border-left-color: var(--color-warning); }
 
+/* The three pages. The inspection stays behind the others. */
+.page-tabs { display: flex; gap: 2px; align-self: stretch; }
+.page-tabs button { gap: 8px; min-height: 44px; padding: 6px 16px; border: 0; border-radius: 6px 6px 0 0; background: none; font-size: 16px; font-weight: 600; }
+.page-tabs button[aria-current] { color: var(--color-primary-text); background: var(--color-primary-soft); box-shadow: inset 0 -4px var(--color-primary); }
+.page-mark { padding: 1px 8px; border-radius: 999px; background: var(--color-pending-background); color: var(--color-pending-text); font-size: 12px; white-space: nowrap; }
+.page-mark.ok { background: var(--color-ok-background); color: var(--color-success); }
+.page-mark.ng { background: var(--color-ng-background); color: var(--color-danger); }
+.pages { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; }
+.pages > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+.page { overflow: auto; padding: 16px 20px 20px; }
+.page h2 { margin-block: 0; font-size: 21px; }
+
+.settings-page { display: flex; flex-direction: column; overflow: hidden; }
+.settings-page > * { width: min(860px, 100%); margin-inline: auto; }
+.subtabs { display: flex; flex: none; flex-wrap: wrap; gap: 2px; margin-top: 10px; border-bottom: 1px solid var(--color-control-border); }
+.subtabs button { min-height: 42px; padding: 6px 14px; border: 0; border-radius: 6px 6px 0 0; background: none; color: var(--color-text-secondary); font-weight: 600; }
+.subtabs button[aria-selected="true"] { color: var(--color-primary-text); box-shadow: inset 0 -3px var(--color-primary); }
+.subtabs button.wrong { color: var(--color-danger); }
+.settings-panel { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 16px 2px; }
+.settings-panel > .settings-section:first-child { border-top: 0; }
+.settings-page .settings-notice { margin-top: 10px; }
+.settings-save { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--color-border); }
+.settings-save p { flex: 1; margin: 0; font-weight: 600; }
+
+/* 日常点検: the picture on the left, what to do on the right. */
+.daily-page { display: flex; flex-direction: column; gap: 14px; }
+.daily-page > * { flex: none; width: min(1500px, 100%); margin-inline: auto; }
+.daily-page .settings-notice, .daily-head h2 { margin-block: 0; }
+.daily-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.daily-head p { flex: 1 1 320px; margin: 0; color: var(--color-text-secondary); font-size: 15px; }
+.daily-today { padding: 8px 16px; border-radius: 8px; background: var(--color-pending-background); color: var(--color-pending-text); font-size: 16px; }
+.daily-today.ok { background: var(--color-ok-background); color: var(--color-success); }
+.daily-today.ng { background: var(--color-ng-background); color: var(--color-danger); }
+.daily-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 16px; }
+.daily-work { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 16px; align-items: start; }
+.daily-picture { display: grid; place-items: center; min-height: 340px; padding: 10px; border-radius: 8px; background: var(--color-camera-background); }
+.daily-live, .piece-closeup { position: relative; width: fit-content; max-width: 100%; }
+.daily-live img, .piece-closeup img { display: block; max-width: 100%; max-height: calc(100vh - 270px); min-height: 280px; object-fit: contain; }
+.daily-frame { position: absolute; border: 3px dashed #ffd21f; border-radius: 4px; box-shadow: 0 0 0 2000px rgb(10 20 28 / 45%); }
+.daily-live { overflow: hidden; }
+.daily-frame span { position: absolute; top: 6px; left: 6px; padding: 3px 10px; border-radius: 4px; background: #ffd21f; color: #221b00; font-weight: 700; }
+.daily-no-picture { margin: 0; padding: 20px; color: #fff; font-size: 16px; text-align: center; }
+.piece-closeup svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.piece-closeup polygon, .piece-closeup line { fill: none; stroke: #ffd21f; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.piece-closeup line { stroke-width: 5; }
+.piece-closeup.ok polygon, .piece-closeup.ok line { stroke: #2fd37f; }
+.piece-closeup.ng polygon, .piece-closeup.ng line { stroke: #ff5a4a; }
+.piece-closeup text { fill: #fff; stroke: #10181d; stroke-width: 6px; paint-order: stroke; font-weight: 700; }
+.piece-closeup text.other { fill: #cdd8de; font-weight: 500; }
+.daily-steps { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.daily-steps > li { padding: 14px 18px; border: 2px solid var(--color-border); border-radius: 10px; background: var(--color-surface); font-size: 16px; line-height: 1.6; }
+.daily-steps > li.current { border-color: var(--color-primary); }
+.daily-steps h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; }
+.daily-steps p { margin: 6px 0 0; }
+.daily-steps .cal-number { flex: none; width: 32px; height: 32px; font-size: 17px; }
+.daily-steps > li:not(.current) .cal-number { background: var(--color-control-border); color: var(--color-surface); }
+.daily-measure { width: 100%; min-height: 62px; margin-top: 10px; font-size: 21px; font-weight: 700; }
+.daily-verdict { margin-top: 10px; padding: 14px 16px; border-radius: 8px; background: var(--color-pending-background); color: var(--color-pending-text); }
+.daily-verdict.ok { background: var(--color-ok-background); color: var(--color-text); }
+.daily-verdict.ng { background: var(--color-ng-background); color: var(--color-text); }
+.daily-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.daily-big strong { font-size: 58px; line-height: 1; }
+.daily-verdict.ok .daily-big strong { color: var(--color-success); }
+.daily-verdict.ng .daily-big strong { color: var(--color-danger); }
+.daily-verdict dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 10px 0 0; font-variant-numeric: tabular-nums; }
+.daily-verdict dd { margin: 0; }
+.daily-verdict small { color: var(--color-text-secondary); }
+.daily-verdict ol { margin: 6px 0 0; padding-left: 24px; }
+.daily-verdict button { min-height: 46px; margin-top: 10px; padding-inline: 20px; font-size: 16px; }
+.daily-verdict dl .minor { color: var(--color-text-secondary); font-size: 14px; }
+.daily-history h3 { margin: 0 0 6px; font-size: 16px; }
+.daily-history table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.daily-history th, .daily-history td { padding: 5px 26px 5px 0; border-bottom: 1px solid var(--color-border); text-align: left; }
+.daily-history th { color: var(--color-text-secondary); font-size: 13px; }
+.settings-section h4 { display: flex; align-items: center; gap: 8px; margin: 18px 0 8px; font-size: 15px; }
+.daily-numbers { gap: 24px; align-items: start; }
+.daily-numbers input { width: 130px; }
+.daily-reference { margin-top: 10px; }
+.daily-reference .piece-closeup img { max-height: 380px; }
+
+/* AI-chan (her own drawing and movements: components/aichan/aichan.css) and the graphics card. */
+button.aichan-press, button.aichan-press:hover:not(:disabled) { min-height: 0; padding: 0; border: 0; background: none; }
+.assistant-button { padding-inline: 8px; }
+.assistant-button .aichan { margin: -6px 0; }
+.aichan-window { border: 1px solid var(--color-control-border); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-overlay); }
+.assistant-chat { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 10px 12px 12px; }
+.aichan-bar { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border); }
+.assistant-bar-actions { display: flex; gap: 4px; margin-left: auto; }
+.assistant-bar-actions button { min-height: 32px; padding: 3px 8px; font-size: 13px; }
+.assistant-turns { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; line-height: 1.6; }
+.assistant-turns p { margin: 0; }
+.assistant-turns > button { justify-content: flex-start; text-align: left; }
+.assistant-turn { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 6px; }
+.assistant-turn .assistant-said { align-self: flex-end; max-width: 90%; padding: 6px 10px; border-radius: 10px; background: var(--color-primary-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
+.assistant-chat textarea { flex: none; padding: 6px 8px; border: 1px solid var(--color-control-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font: inherit; resize: none; }
+.assistant-chat textarea:focus-visible { outline: 3px solid var(--color-selection); outline-offset: 1px; }
+.assistant-send { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.assistant-send button { flex: none; min-width: 76px; }
+/* Above every dialog: what an assistant wants to do is answered here, wherever the person is. */
+.assistant-question { position: fixed; z-index: 30; right: 20px; bottom: 44px; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 40px)); padding: 14px 16px; border: 3px solid var(--color-warning); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-overlay); }
+.assistant-question .hint { margin: 0; }
+.assistant-question strong { font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.assistant-question-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.assistant-question-buttons button { min-height: 46px; font-size: 16px; }
+.assistant-question progress { width: 100%; height: 8px; accent-color: var(--color-warning); }
+.assistant-look summary { font-weight: 600; cursor: pointer; }
+.assistant-look-body { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; padding: 28px 24px 4px; }
+.assistant-look-body .settings-label { margin-top: 10px; }
+.status-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.gpu-memory { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gpu-memory progress { width: 72px; height: 8px; accent-color: var(--color-primary); }
+.gpu-memory.warn progress { accent-color: var(--color-warning); }
+
 @media (max-width: 900px) {
+  .daily-work { grid-template-columns: minmax(0, 1fr); }
   .cal-columns { grid-template-columns: minmax(0, 1fr); }
   .cal-preview { position: static; }
 }

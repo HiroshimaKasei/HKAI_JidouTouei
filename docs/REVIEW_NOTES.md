@@ -60,7 +60,27 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 - SAM 2.1 Tiny ran for real on the development PC (native Windows, CPU, `sam2` commit `2b90b9f`): on a synthetic 2048×3072 image an embedding took about 1.1 s against about 4.5 s for SAM ViT-B, prediction about 70 ms, with matching masks on simple dark-on-light shapes. That is a speed and wiring check, not evidence about real camera shadows. Small, Base+ and Large, CUDA, and the factory PC are unverified. The adapter relies on private `SAM2ImagePredictor` attributes (`_features`, `_orig_hw`) to cache embeddings per capture, so re-run the real-model test after upgrading `sam2`. Meta documents SAM 2 for GPU/WSL; native Windows CPU worked here but is not a supported configuration upstream.
 - SAM checkpoints can be downloaded in Settings. Tried in the running program with a simulated server (interrupted at 200 MB, resumed, checked, then used for a real outline with SAM ViT-B). From Meta's real addresses only size, resuming and 64 KB of each file were read. The package for SAM 2.1 is installed by setup, which was tried with a new installation.
 - Until 25 December 2026 setup installed PyPI's PyTorch, which on Windows has no CUDA, so SAM ran on the CPU of the factory PC although its RTX 4060 and driver were fine. Setup was run for real on an installation in that state (RTX 5060, driver 621.47): it installed the cu128 build, and SAM ViT-B went from about 5 s to 0.2 s per capture.
-- The operator guide describes Settings, Choose Drawing, camera calibration, Google Drive and the automatic outline; its wording has not been reviewed by an operator.
+- The operator guide describes Settings, Choose Drawing, camera calibration, Google Drive, the automatic outline, the daily check and AI-chan; its wording has not been reviewed by an operator.
+
+## Size calibration, daily check, mirror and pages (added)
+
+- Measured on synthetic pieces of 60 to 430 px (turned, blurred, noisy, five contrasts): 30 of 30 with the real SAM 2.1 Tiny and 10 of 10 with ViT-B, at most 0.11 px off. In the running program with ViT-B, a piece 3.1 % too large was measured as 10.31 mm and judged NG; a 10 × 10 mm square was refused. **No real piece under the DFK 33UX178 was available**: burrs, shadows, thickness and reflections are not covered.
+- The size of a pixel comes from the same piece that is checked every day. The check notices a change since that day, not an error that was there already. Measure the piece itself with a calibrated instrument.
+- True size, through SAM, screen and saved PDF in the running program: a synthetic part of 30.30 × 32.27 mm on a 3:1 drawing came out as 30.25 × 32.19 mm. The rest is SAM's outline, which lies 2 to 3 px inside the edge; nothing corrects this.
+- One 10 mm side scales whole parts. An error of 1 px at 400 px is 0.25 mm on a 100 mm part. A larger reference would be better for large parts; the settings allow another piece.
+- The paper size of the PDF is taken as it is. A drawing exported on smaller paper needs the reduction in the scale field; the program shows the paper size but cannot know the original.
+- The size is right at the height of the piece only. Shadows and parts at another height are drawn too large or too small, and nothing detects this.
+- Only the 10 mm side is judged; the other side has to fit the shape within 5 %. A camera that moved sideways without changing its distance or angle gives OK.
+- The tolerance of ±0.1 mm is a starting value nobody has decided on. At about 400 px it is about 4 px.
+- An NG or a missing check is shown on the tab but blocks nothing. HKAI_AIKENSA can be told to block; this program cannot yet.
+- The mirror was compared on the screen and in the saved PDF, including rotation. The DXF stays as captured.
+
+## AI-chan, GPU memory and MCP (added)
+
+- The character, conversation and process handling were taken over from HKAI_AIKENSA with its agent's explanations; the voice was left out.
+- **The real language model has not been run in this program.** All checks used a stand-in that speaks the same protocol. To do on a PC with a graphics card: download, start time, memory beside SAM ViT-B on 8 GB, and the quality of Japanese answers about this program's manual.
+- Estimated need 3.1 to 3.4 GB; SAM ViT-B needs at most 2.9 GB (measured on an RTX 5060). With about 0.7 GB used by Windows both fit on 8 GB. SAM ViT-L and ViT-H need more and were not measured. Two assistants (this program and HKAI_AIKENSA) do not fit.
+- MCP is off by default and answers this PC only. It has no key of its own: any program of this Windows user can read inspections through it while it is on. Operating always needs a person at the screen.
 
 ## P2: Camera input and hardware checks
 
@@ -95,6 +115,6 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 - Verified with a simulated camera only: known distortion was recovered and points on a slanted plate landed on an even grid within 0.5 px. The DFK 33UX178, a printed board, factory lighting and depth of focus at the working distance are not verified.
 - Only the plane of the board is corrected. A part or shadow at another height is shifted and scaled, and nothing detects this.
 - Nothing notices when the camera or plate is moved after registration. The guide tells operators to register again.
-- Captures before and after a new plate reference differ in position and size. The calibration page warns when the open inspection has contours, but nothing blocks mixing them, and projects do not record whether a capture was flattened.
+- Captures before and after a new plate reference differ in position and size. The calibration page warns when the open inspection has contours, but nothing blocks mixing them, and projects do not record whether a capture was flattened. The size of a pixel is stored per capture, so true size stays right for each of them.
 - OpenCV's ChArUco detector drops the whole board when one marker is misread elsewhere in the picture; strays are filtered out first. It also places all corners about 0.4 px off, a constant shift that does not affect shape. HKAI_AIKENSA uses the unfiltered detector.
 - A calibration made from opened images is used for opened images only. An opened image with the camera's exact unrotated size is treated as a raw picture of that camera and flattened.

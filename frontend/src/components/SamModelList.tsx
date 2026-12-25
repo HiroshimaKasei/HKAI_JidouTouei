@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { ApiError, cancelSamModelDownload, downloadSamModel, getSamModels, type ModelDownload, type SamModelInfo, type SamModels } from "../api";
 import { translate, type Language, type TranslationKey } from "../i18n";
+import { DOWNLOAD_PROBLEMS, DownloadProgress, fileSize, isRunning } from "./DownloadProgress";
 
 type Props = {
   language: Language;
@@ -23,25 +24,13 @@ const STATUS: Record<SamModelInfo["status"], TranslationKey> = {
   unsupported: "modelUnsupported",
 };
 
-const PROBLEMS: Record<string, TranslationKey> = {
-  offline: "dlOffline",
-  server: "dlServer",
-  no_space: "dlNoSpace",
-  not_writable: "dlNotWritable",
-  damaged: "dlDamaged",
-};
-
-function fileSize(bytes: number): string {
-  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
-}
-
 export function SamModelList({ language, models, download, selected, saved, onSelect, onChange }: Props) {
   const [error, setError] = useState("");
   // The result of a download is told only to the page that saw it running.
   const [watched, setWatched] = useState("");
   const [stopping, setStopping] = useState(false);
   const t = (key: TranslationKey) => translate(language, key);
-  const running = download?.state === "running" || download?.state === "checking" ? download.model : "";
+  const running = download && isRunning(download) ? download.model : "";
 
   useEffect(() => {
     if (!running) {
@@ -77,18 +66,6 @@ export function SamModelList({ language, models, download, selected, saved, onSe
     return model.status === "unsupported" ? t("sam3Requirements") : "";
   }
 
-  function progress(state: ModelDownload) {
-    const percent = state.total ? Math.floor((state.received / state.total) * 100) : 0;
-    return (
-      <div className="model-download">
-        <progress max={state.total} value={state.received} aria-label={t("dlProgress")} />
-        <span>{state.state === "checking" ? t("dlChecking") : `${fileSize(state.received)} / ${fileSize(state.total)}（${percent}%）`}</span>
-        <button type="button" disabled={stopping} onClick={() => { setStopping(true); void ask(cancelSamModelDownload()); }}>{t(stopping ? "dlStopping" : "dlStop")}</button>
-        <span className="model-detail">{t("dlBackground")}</span>
-      </div>
-    );
-  }
-
   const result = !running && watched && download?.model === watched ? download : null;
   const name = models.find((model) => model.id === watched)?.label ?? "";
 
@@ -110,13 +87,13 @@ export function SamModelList({ language, models, download, selected, saved, onSe
                 {t(model.partial ? "dlContinue" : "dlStart")}（{fileSize(model.size - model.partial)}）
               </button>
             ) : null}
-            {download && running === model.id ? progress(download) : detail(model) ? <span className="model-detail">{detail(model)}</span> : null}
+            {download && running === model.id ? <DownloadProgress language={language} download={download} stopping={stopping} onStop={() => { setStopping(true); void ask(cancelSamModelDownload()); }} /> : detail(model) ? <span className="model-detail">{detail(model)}</span> : null}
           </div>
         );
       })}
       <div role="status">
         {result?.state === "done" ? <p className="cal-message ok">{name}: {t(result.model === saved ? "dlDoneCurrent" : "dlDone")}</p> : null}
-        {result?.state === "failed" ? <p className="cal-message bad">{name}: {t(PROBLEMS[result.code] ?? "dlServer")}</p> : null}
+        {result?.state === "failed" ? <p className="cal-message bad">{name}: {t(DOWNLOAD_PROBLEMS[result.code] ?? "dlServer")}</p> : null}
         {error ? <p className="cal-message bad">{error}</p> : null}
       </div>
     </>

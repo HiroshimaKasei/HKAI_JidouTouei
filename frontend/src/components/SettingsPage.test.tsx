@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 
 import {
   browseDrive, browseFolders, cancelGoogleSignIn, disconnectGoogle, driveFolderFromLink, getCalibration, getCrop, getGoogleStatus, getSettings, getUploads, retryUploads,
   saveSettings, setGoogleClient, SettingsValidationError, startGoogleSignIn, type CalibrationStatus, type GoogleStatus, type SettingsInfo, type UploadStatus,
 } from "../api";
-import { SettingsDialog } from "./SettingsDialog";
+import { SettingsPage, type SettingsTab } from "./SettingsPage";
 
 vi.mock("../api", () => ({
   getCameraStatus: vi.fn().mockResolvedValue({ camera_connected: false, camera_name: "", mode: "camera", last_error: "", error_code: "none_connected", orientation_deg: 90 }),
@@ -17,10 +18,12 @@ vi.mock("../api", () => ({
   getCrop: vi.fn().mockResolvedValue({ state: "none", picture: null, crop: null }),
   setCrop: vi.fn(),
   getCalibration: vi.fn(),
+  getDailyCheck: vi.fn().mockRejectedValue(new Error("not needed")),
   calibrationAction: vi.fn(),
   boardPdfUrl: () => "/board.pdf",
   frameUrl: () => "/frame",
   getSettings: vi.fn(),
+  getAssistantSetup: vi.fn().mockRejectedValue(new Error("not needed")),
   getGoogleStatus: vi.fn(),
   startGoogleSignIn: vi.fn(),
   cancelGoogleSignIn: vi.fn(),
@@ -50,7 +53,7 @@ function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
     settings: {
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: "both", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: false, auto_update: true, drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
+      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, mcp_enabled: false, mcp_operate: false, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
     folders: {
       drawings: { configured: true, ok: true, code: "" }, export: { configured: false, ok: false, code: "" },
@@ -82,14 +85,19 @@ function uploads(patch: Partial<UploadStatus> = {}): UploadStatus {
   return { enabled: true, counts: { waiting: 0, uploading: 0, blocked: 0, failed: 0 }, items: [], ...patch };
 }
 
-function renderDialog(props: Partial<React.ComponentProps<typeof SettingsDialog>> = {}) {
-  const onClose = vi.fn();
+function renderPage({ start = "files", ...props }: Partial<React.ComponentProps<typeof SettingsPage>> & { start?: SettingsTab } = {}) {
   const onSaved = vi.fn();
-  render(<SettingsDialog language="en" hasActiveSegmentation={false} hasSamples={false} onClose={onClose} onSaved={onSaved} onCalibrationClosed={vi.fn()} {...props} />);
-  return { onClose, onSaved };
+  const onDirty = vi.fn();
+  function Page() {
+    const [tab, setTab] = useState<SettingsTab>(start);
+    return <SettingsPage language="en" tab={tab} onTab={setTab} hasActiveSegmentation={false} hasSamples={false} onSaved={onSaved} onDirty={onDirty} onCalibrationClosed={vi.fn()} {...props} />;
+  }
+  render(<Page />);
+  return { onSaved, onDirty };
 }
+const openTab = async (name: string) => fireEvent.click(await screen.findByRole("tab", { name }));
 
-describe("SettingsDialog", () => {
+describe("SettingsPage", () => {
   beforeEach(() => {
     vi.mocked(getSettings).mockReset();
     vi.mocked(getCalibration).mockReset().mockRejectedValue(new Error("not needed"));
@@ -102,10 +110,12 @@ describe("SettingsDialog", () => {
 
   it("shows folders, models with the reason they cannot be chosen, and the program version", async () => {
     vi.mocked(getSettings).mockResolvedValue(info());
-    renderDialog();
+    renderPage();
 
     expect(await screen.findByRole("textbox", { name: "Drawing folder" })).toHaveValue("G:\\Shared drives\\Drawings");
     expect(screen.getByText("C:\\app\\data\\projects")).toBeInTheDocument();
+    await openTab("Outlining (SAM)");
+    expect(screen.queryByRole("textbox", { name: "Drawing folder" })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "SAM ViT-B" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "SAM ViT-H" })).toBeDisabled();
     expect(screen.getByText("To place it in the models folder yourself: sam_vit_h_4b8939.pth")).toBeInTheDocument();
@@ -113,47 +123,52 @@ describe("SettingsDialog", () => {
     expect(screen.getByRole("radio", { name: "SAM 3" })).toBeDisabled();
     expect(screen.getByText(/SAM 3 needs Python 3.12 or later, a CUDA GPU/)).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "GPU (CUDA)" })).toBeDisabled();
+    await openTab("This program");
     const program = screen.getByRole("region", { name: "This program" });
     expect(within(program).getByText("ebb73fa (2026-12-25)")).toBeInTheDocument();
     expect(within(program).getByText("Up to date")).toBeInTheDocument();
     expect(within(program).getByRole("checkbox", { name: "Update from GitHub at every start" })).toBeChecked();
   });
 
-  it("saves edited values, reports them to the app and closes", async () => {
+  it("saves edited values, reports them to the app and says so", async () => {
     vi.mocked(getSettings).mockResolvedValue(info());
     const saved = { ...info(), sam_changed: false };
     vi.mocked(saveSettings).mockResolvedValue(saved);
-    const { onClose, onSaved } = renderDialog();
+    const { onSaved, onDirty } = renderPage();
 
     fireEvent.change(await screen.findByRole("textbox", { name: "Copy-to folder" }), { target: { value: "G:\\Shared drives\\Results" } });
     fireEvent.click(screen.getByRole("radio", { name: "Pick from the drawing folder by part number only" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Project file (.hkai)" }));
+    expect(screen.getByText("There are changes that are not saved")).toBeInTheDocument();
+    expect(onDirty).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "G:\\Shared drives\\Results", export_result_pdf: true, export_archive: false,
       drawing_selection: "folder", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: false, auto_update: true, drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
+      auto_outline: false, auto_update: true, assistant_enabled: false, assistant_operate: false, mcp_enabled: false, mcp_operate: false, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
-    expect(onClose).toHaveBeenCalled();
+    expect(screen.getByText("Settings saved")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    expect(onDirty).toHaveBeenLastCalledWith(false);
     expect(window.confirm).not.toHaveBeenCalled();
   });
 
-  it("shows each rejected field in the current language and stays open", async () => {
+  it("opens the tab of a rejected field and explains it in the current language", async () => {
     vi.mocked(getSettings).mockResolvedValue(info());
     vi.mocked(saveSettings).mockRejectedValue(new SettingsValidationError([
       { field: "drawings_dir", code: "not_found" }, { field: "export_dir", code: "not_writable" },
     ]));
-    const { onClose, onSaved } = renderDialog({ language: "ja" });
+    const { onSaved } = renderPage({ language: "ja", start: "program" });
 
-    fireEvent.click(await screen.findByRole("button", { name: "設定を保存" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "起動のたびに GitHub から自動で更新する" }));
+    fireEvent.click(screen.getByRole("button", { name: "設定を保存" }));
     expect(await screen.findByText("フォルダが見つかりません")).toBeInTheDocument();
     expect(screen.getByText("このフォルダには書き込めません")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "図面フォルダ" })).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("設定を保存できませんでした")).toBeInTheDocument();
     expect(onSaved).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByRole("textbox", { name: "図面フォルダ" }), { target: { value: "D:\\図面" } });
     expect(screen.queryByText("フォルダが見つかりません")).not.toBeInTheDocument();
@@ -164,7 +179,7 @@ describe("SettingsDialog", () => {
     twoReady.sam.models[2].status = "ready";
     vi.mocked(getSettings).mockResolvedValue(twoReady);
     vi.mocked(window.confirm).mockReturnValue(false);
-    renderDialog({ hasActiveSegmentation: true });
+    renderPage({ hasActiveSegmentation: true, start: "sam" });
 
     fireEvent.click(await screen.findByRole("radio", { name: "SAM 2.1 Tiny" }));
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
@@ -177,7 +192,7 @@ describe("SettingsDialog", () => {
     vi.mocked(browseFolders).mockImplementation(async (path) => path === "G:\\Results"
       ? { path: "G:\\Results", parent: "G:\\", folders: [], truncated: false }
       : { path: "", parent: null, folders: [{ name: "G:\\", path: "G:\\Results" }], truncated: false });
-    renderDialog();
+    renderPage();
 
     const browseButtons = await screen.findAllByRole("button", { name: "Browse" });
     fireEvent.click(browseButtons[1]);
@@ -195,7 +210,7 @@ describe("SettingsDialog", () => {
   it("says why the program was not updated and can switch updates off", async () => {
     vi.mocked(getSettings).mockResolvedValue(info({ program: { version: "", update: { state: "warn", code: "local_changes", args: {} } } }));
     vi.mocked(saveSettings).mockResolvedValue(info());
-    renderDialog();
+    renderPage({ start: "program" });
     expect(await screen.findByText("Not updated, because files were changed on this PC")).toBeInTheDocument();
     expect(screen.getByText("Unknown")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Update from GitHub at every start" }));
@@ -211,7 +226,7 @@ describe("SettingsDialog", () => {
     const open_external = vi.fn().mockResolvedValue(true);
     window.pywebview = { api: { open_external } };
     try {
-      renderDialog();
+      renderPage();
       fireEvent.click(await screen.findByRole("button", { name: "Sign in with Google" }));
       await waitFor(() => expect(open_external).toHaveBeenCalledWith("https://accounts.google.com/x"));
       expect(tab).not.toHaveBeenCalled();
@@ -225,17 +240,19 @@ describe("SettingsDialog", () => {
       source: "camera", board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
       lens: { id: "l", created_at: "2026-12-24T10:00:00+09:00", source: "camera", camera_name: "DFK 33UX178" }, plate: null,
       session: { views: 0, min_views: 8, coverage: [[0]], solved: null },
-      flattening: { state: "none", code: "plate_missing" }, margin_range: [-6, 12], load_error: false,
+      flattening: { state: "none", code: "plate_missing" }, scale: null, scale_use: { state: "on", code: "", mm_per_px: 0.05 }, margin_range: [-6, 12], load_error: false,
     } as CalibrationStatus;
     vi.mocked(getSettings).mockResolvedValue(info());
     vi.mocked(getCalibration).mockResolvedValue(calibration);
     vi.mocked(getCrop).mockResolvedValueOnce({ state: "on", picture: [2048, 3072], crop: { x: 0, y: 0, width: 1800, height: 1800 } });
     const onCalibrationClosed = vi.fn();
-    const { onClose } = renderDialog({ onCalibrationClosed });
+    renderPage({ onCalibrationClosed });
     fireEvent.change(await screen.findByRole("textbox", { name: "Drawing folder" }), { target: { value: "D:\\new" } });
+    await openTab("Camera");
     const section = screen.getByRole("region", { name: "Camera and calibration" });
     expect(await within(section).findByText("Done")).toBeInTheDocument();
     expect(within(section).getByText("1800 × 1800 px")).toBeInTheDocument();
+    expect(within(section).getByText("1 pixel = 0.05 mm")).toBeInTheDocument();
     expect(within(section).getByText("Not done")).toBeInTheDocument();
 
     fireEvent.click(within(section).getByRole("button", { name: "Open camera and calibration" }));
@@ -243,7 +260,7 @@ describe("SettingsDialog", () => {
     fireEvent.keyDown(page, { key: "Escape" });
     await waitFor(() => expect(page).not.toBeInTheDocument());
     expect(onCalibrationClosed).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
+    await openTab("Drawings and saving");
     expect(screen.getByRole("textbox", { name: "Drawing folder" })).toHaveValue("D:\\new");
   });
 
@@ -254,7 +271,7 @@ describe("SettingsDialog", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     vi.mocked(startGoogleSignIn).mockResolvedValue({ auth_url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" });
     vi.mocked(disconnectGoogle).mockResolvedValue(google({ state: "signed_out" }));
-    renderDialog();
+    renderPage();
 
     const section = await screen.findByRole("region", { name: "Google Drive connection" });
     expect(await within(section).findByText("Setup needed")).toBeInTheDocument();
@@ -285,7 +302,7 @@ describe("SettingsDialog", () => {
     const tab = { opener: window, location: { replace: vi.fn() }, close: vi.fn() };
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     vi.mocked(startGoogleSignIn).mockRejectedValue(new Error("google:storage"));
-    renderDialog({ language: "ja" });
+    renderPage({ language: "ja" });
     fireEvent.click(await screen.findByRole("button", { name: "Google でサインイン" }));
     expect(await screen.findByText("サインインの情報を、このPCで安全に保存できませんでした。")).toBeInTheDocument();
     expect(tab.close).toHaveBeenCalled();
@@ -310,7 +327,7 @@ describe("SettingsDialog", () => {
       return { folder: folder(parent, `Quality / ${parent}`), truncated: false, folders: [] };
     });
     vi.mocked(driveFolderFromLink).mockResolvedValue(folder("results-1", "Quality / results-1"));
-    renderDialog();
+    renderPage();
 
     fireEvent.click(await screen.findByRole("radio", { name: "Google Drive" }));
     expect(screen.queryByRole("textbox", { name: "Drawing folder" })).not.toBeInTheDocument();
@@ -348,11 +365,12 @@ describe("SettingsDialog", () => {
     vi.mocked(getSettings).mockResolvedValue(saved);
     vi.mocked(getGoogleStatus).mockResolvedValue(google({ state: "reconnect" }));
     vi.mocked(saveSettings).mockRejectedValue(new SettingsValidationError([{ field: "google_export_folder", code: "google_forbidden" }]));
-    renderDialog();
+    renderPage();
     const results = await screen.findByRole("group", { name: "Results folder (Google Drive)" });
     expect(within(results).getByText("Quality / Results")).toBeInTheDocument();
     expect(await within(results).findByText(/The Google sign-in has expired/)).toBeInTheDocument();
     expect(within(results).getByRole("button", { name: "Choose in Drive" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Project file (.hkai)" }));
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     expect(await within(results).findByText(/does not have the permission/)).toBeInTheDocument();
     fireEvent.click(within(results).getByRole("button", { name: "Do not use" }));
@@ -369,12 +387,13 @@ describe("SettingsDialog", () => {
     }));
     vi.mocked(retryUploads).mockResolvedValue(uploads());
     vi.mocked(saveSettings).mockResolvedValue(info());
-    renderDialog();
+    renderPage();
     expect(await screen.findByText("Not yet in Drive: 2")).toBeInTheDocument();
     expect(screen.getByText("There is not enough space in Drive.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send again" }));
     await waitFor(() => expect(screen.queryByText("Not yet in Drive: 2")).not.toBeInTheDocument());
 
+    await openTab("Outlining (SAM)");
     fireEvent.click(screen.getByRole("checkbox", { name: "Outline the part in the middle automatically after a capture" }));
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ auto_outline: true })));
@@ -384,13 +403,46 @@ describe("SettingsDialog", () => {
     const loaded = info();
     loaded.sam.cuda_problem = problem;
     vi.mocked(getSettings).mockResolvedValue(loaded);
-    renderDialog();
+    renderPage({ start: "sam" });
     expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it("changes tabs with the arrow keys and undoes unsaved changes", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    renderPage();
+    const first = await screen.findByRole("tab", { name: "Drawings and saving" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Drawing folder" }), { target: { value: "D:\\x" } });
+    fireEvent.keyDown(first, { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: "This program" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "This program" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Undo changes" }));
+    await openTab("Drawings and saving");
+    expect(screen.getByRole("textbox", { name: "Drawing folder" })).toHaveValue("G:\\Shared drives\\Drawings");
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  });
+
+  it("sets the reference piece of the daily check and leads to the calibration for the size of a pixel", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(getCrop).mockResolvedValue({ state: "off", picture: [2000, 3000], crop: null });
+    vi.mocked(getCalibration).mockResolvedValue({ lens: null, plate: null, flattening: { state: "none", code: "" }, scale_use: { state: "on", code: "", mm_per_px: 0.05 } } as unknown as CalibrationStatus);
+    vi.mocked(saveSettings).mockResolvedValue(info());
+    renderPage({ start: "daily" });
+    expect(await screen.findByText("It is OK when the 10 mm side is 198.0 to 202.0 pixels long.")).toBeInTheDocument();
+    const frame = await screen.findByTestId("crop-box");
+    expect([frame.getAttribute("x"), frame.getAttribute("width")]).toEqual(["500", "1000"]);
+    expect([screen.getByRole("spinbutton", { name: "Side used for the check" }), screen.getByRole("spinbutton", { name: "Other side" })].map((input) => (input as HTMLInputElement).value)).toEqual(["10", "9"]);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Tolerance ±" }), { target: { value: "0.02" } });
+    expect(screen.getByText(/The tolerance is too fine: one pixel is 0.050 mm/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ daily_tolerance_mm: 0.02, daily_area: [] })));
+    fireEvent.click(screen.getByRole("button", { name: "Open camera and calibration settings" }));
+    expect(screen.getByRole("tab", { name: "Camera" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("1 pixel = 0.05 mm")).toBeInTheDocument();
   });
 
   it("reports a settings load failure", async () => {
     vi.mocked(getSettings).mockRejectedValue(new Error("server offline"));
-    renderDialog();
+    renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("Settings could not be loaded: server offline");
     expect(screen.queryByRole("button", { name: "Save settings" })).not.toBeInTheDocument();
   });

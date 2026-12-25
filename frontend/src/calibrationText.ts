@@ -29,6 +29,15 @@ const MESSAGES: Record<string, TranslationKey> = {
   test_calibration: "calWhyTestCalibration",
   other_camera: "calWhyOtherCamera",
   image_size: "calWhyImageSize",
+  not_found: "dailyNotFound",
+  cut_off: "dailyCutOff",
+  wrong_shape: "dailyWrongShape",
+  scale_found: "scaleFound",
+  scale_uneven: "scaleUneven",
+  scale_too_small: "scaleTooSmall",
+  no_pending_scale: "scaleNoPending",
+  scale_missing: "scaleMissing",
+  plate_changed: "scalePlateChanged",
 };
 
 export function calibrationMessage(language: Language, code: string, params: Record<string, number> = {}): string {

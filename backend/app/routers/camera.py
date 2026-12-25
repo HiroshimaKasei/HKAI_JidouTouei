@@ -154,6 +154,7 @@ def capture(_token: str = Depends(require_operator_lock)) -> JSONResponse:
             "height": h,
             "mode": cap.mode,
             "flattened": cap.flattened,
+            "mm_per_px": cap.mm_per_px,
             "capture_png_hex": buf.tobytes().hex(),
         }
     )

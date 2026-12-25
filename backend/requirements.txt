@@ -7,7 +7,7 @@ pywebview==6.2.1; sys_platform == "win32"
 ezdxf==1.4.3
 PyMuPDF==1.26.3
 numpy==2.2.6
-pydantic==2.11.7
+pydantic==2.12.5
 pydantic-settings==2.10.1
 # From here Windows gets a PyTorch without graphics card. Setup installs the one for NVIDIA cards first
 # (scripts/_common.ps1, Install-GpuTorch), which satisfies these lines too. Both versions belong together.
@@ -16,3 +16,6 @@ torchvision==0.24.0
 segment-anything @ https://github.com/facebookresearch/segment-anything/archive/dca509fe793f601edb92606367a655c15ac00fdf.zip
 pytest==8.4.1
 httpx==0.28.1
+# MCP server for agents (off by default). Pinned: its server interface changes between releases.
+mcp==2.3.0
+sse-starlette==3.0.3
