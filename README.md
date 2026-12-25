@@ -106,7 +106,7 @@ The GitHub repository can be read without signing in, so the PCs need no passwor
 1. Select **Open PDF / PDFを開く** and choose a source drawing.
 2. Inspect live camera or **Open Image / 画像を開く**, then **Capture / 撮影**.
 3. On frozen image, left click to add positive prompts; right click for negative prompts; select a SAM candidate and **Accept Mask / マスクを確定**.
-4. In the center PDF, drag accepted samples to translate, right-drag to rotate. New samples inherit the **previous sample's position/rotation**; don't auto-center them.
+4. In the center PDF, drag accepted samples to translate, right-drag to rotate. The first outline of an inspection appears in the middle of its page. The following ones inherit the **previous sample's position/rotation**; don't auto-center them.
 5. In the right inspector, choose sample visibility, line colors, solid/dashed/dash-dot type and width, and the size: **実寸で重ねる** with the scale of the drawing, or a typed factor for outlines without the size calibration.
 6. **Save / 保存** persists to `data/projects/<project_id>/` on this PC. Download links appear for successfully generated artifacts. A PDF export failure is reported separately from the editable project save. Changes made while saving remain unsaved.
 7. **Load / 読み込み** opens the local project picker. **Import project** accepts a `.hkai` archive; an existing project ID is not overwritten.

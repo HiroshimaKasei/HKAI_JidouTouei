@@ -85,7 +85,7 @@ Capture -> SAM prompts (placed automatically or by clicks) -> predict candidates
 
 **Automatic outline** (`auto_outline` in the settings, on by default): `find_part` shrinks the picture to 640 px, fits smooth models of the ground from several rings (a dark frame or a round light field is smooth too), and takes the piece that spans the middle, stands out from the ground directly around it and hardly touches the picture edge. That rough shape only yields up to six points on the part and up to four in its openings, and later decides which SAM mask fits. SAM draws the outline; its largest piece is kept. Outcomes: `found`, `unsure` (poor fit, a second likely shape, or an outline that fades as under a reflection), `at_edge`, `not_found`. The answer is an ordinary prediction, so accepting, correcting by clicks and stale-answer checks work as before.
 
-For new samples, `App.tsx` inherits the previous sample's `tx`, `ty`, `rotationDeg` and `mirrored`. Existing `overlayScale` is shared project state. For resegmentation, it uses the selected sample's transform, style and page number. Preserve this during UI refactors.
+The first outline of an inspection is placed in the middle of its page (`middleOfPage`); without an open page it stays where it was in the picture. For later samples, `App.tsx` inherits the previous sample's `tx`, `ty`, `rotationDeg` and `mirrored`. Existing `overlayScale` is shared project state. For resegmentation, it uses the selected sample's transform, style and page number. Preserve this during UI refactors.
 
 ## 5. Local project data and formats
 

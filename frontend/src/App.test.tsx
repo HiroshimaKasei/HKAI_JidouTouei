@@ -3,13 +3,14 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { translate, translateStatus, translationKeys } from "./i18n";
-import type { PromptPoint, SampleData } from "./types/models";
+import type { PromptPoint, SampleData, Sizing } from "./types/models";
 
 vi.mock("./components/PdfOverlayPanel", () => ({
-  PdfOverlayPanel: ({ headerAction, emptyHint, selectedSampleId, onUpdateSample }: { headerAction: React.ReactNode; emptyHint?: string; selectedSampleId: string | null; onUpdateSample: (id: string, patch: Partial<SampleData["transform"]>) => void }) => (
+  PdfOverlayPanel: ({ headerAction, emptyHint, selectedSampleId, onUpdateSample, onPages }: { headerAction: React.ReactNode; emptyHint?: string; selectedSampleId: string | null; onUpdateSample: (id: string, patch: Partial<SampleData["transform"]>) => void; onPages: (pages: Sizing["pages"]) => void }) => (
     <div data-testid="pdf-overlay" data-empty-hint={emptyHint ?? ""}>
       {headerAction}
       {selectedSampleId ? <button onClick={() => onUpdateSample(selectedSampleId, { tx: 123, ty: 456, rotationDeg: 37 })}>Move selected sample</button> : null}
+      <button onClick={() => onPages([{ width: 297, height: 210 }])}>Page is open</button>
     </div>
   ),
   sampleColor: (index: number) => ["#ff5500", "#0099ff", "#17a05d", "#c83f7f", "#b68000", "#1e78b7"][index % 6],
@@ -932,6 +933,26 @@ describe("pages", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Go to the inspection" }));
     expect(screen.getByRole("button", { name: "Daily check OK" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Sample 001/, pressed: true })).toBeInTheDocument();
+  });
+
+  it("puts the first outline in the middle of the page and lets the next ones inherit", async () => {
+    apiMock.saveProject.mockResolvedValue({});
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Page is open" }));
+    await createSample();
+    const place = () => ["X (display pixels)", "Y (display pixels)"].map((name) => Number((screen.getByRole("spinbutton", { name }) as HTMLInputElement).value));
+    fireEvent.click(screen.getByText("Transform"));
+    // The outline is a square from 0 to 2 pixels.
+    expect(place()).toEqual([499, 352.54]);
+    fireEvent.click(screen.getByRole("button", { name: "Move selected sample" }));
+    fireEvent.click(screen.getByRole("button", { name: "Capture" }));
+    await waitFor(() => expect(apiMock.capture).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(apiMock.prepareEmbedding).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Add Positive" }));
+    await waitFor(() => expect(apiMock.predictMask).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Accept Mask" }));
+    expect(await screen.findByText("Sample 002 (P1)")).toBeInTheDocument();
+    expect(place()).toEqual([123, 456]);
   });
 
   it("draws calibrated outlines at true size and saves the size with them", async () => {

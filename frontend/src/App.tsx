@@ -32,6 +32,7 @@ import { DrawingPicker } from "./components/DrawingPicker";
 import { DriveUploadStatus } from "./components/DriveUploadStatus";
 import { InspectionInspector } from "./components/InspectionInspector";
 import { PdfOverlayPanel, sampleColor } from "./components/PdfOverlayPanel";
+import { middleOfPage } from "./overlayGeometry";
 import { ProjectPicker } from "./components/ProjectPicker";
 import { SegmentationControls, type OutlineState } from "./components/SegmentationControls";
 import { DailyCheckPage } from "./components/DailyCheckPage";
@@ -847,6 +848,8 @@ export function App() {
         maskPngHex: resp.mask_png_hex,
         contourBwPngHex: resp.contour_bw_png_hex,
       };
+      // Only the very first one: it has nothing to inherit, and its place in the picture is often off the page.
+      if (!replacementTarget && !inherit) sample.transform = { ...sample.transform, ...middleOfPage(sample, sizing) };
 
       if (replacementTarget) {
         const ok = window.confirm(language === "ja" ? `サンプル ${replacementTarget.sampleId} のマスクを現在の結果で置き換えますか？` : `Replace sample ${replacementTarget.sampleId} mask with current segmentation?`);

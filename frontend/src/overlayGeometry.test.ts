@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { drawnContours, drawnScale, toggleMirror, transformedContourBounds } from "./overlayGeometry";
+import { drawnContours, drawnScale, middleOfPage, toggleMirror, transformedContourBounds } from "./overlayGeometry";
 import mirrorCases from "./test/mirrorCases.json";
 import sizeCases from "./test/sizeCases.json";
 import type { SampleData, SampleTransform } from "./types/models";
@@ -67,5 +67,28 @@ describe("size of an outline", () => {
     const sizing = { overlayScale: 1, drawingScale: 5, pages: [] };
     expect(drawnScale(sample({}, { mmPerPx: 0.05 }), sizing)).toBe(0);
     expect(drawnScale(sample(), sizing)).toBe(1);
+  });
+});
+
+describe("first outline of an inspection", () => {
+  const pages = [{ width: 297, height: 210 }, { width: 210, height: 297 }];
+
+  it.each([
+    ["at true size", 0.05, 3, 1], ["with a typed factor", 0, 0, 1.4], ["larger than the page", 0, 0, 9],
+  ])("lies in the middle of its page %s", (_name, mmPerPx, drawingScale, overlayScale) => {
+    const sizing = { overlayScale, drawingScale, pages };
+    for (const [pageNumber, height] of [[1, 210 / 297 * 1000], [2, 297 / 210 * 1000]]) {
+      const first = sample({}, { mmPerPx, pageNumber });
+      const placed = { ...first, transform: { ...first.transform, ...middleOfPage(first, sizing) } };
+      const bounds = transformedContourBounds(placed, drawnScale(placed, sizing))!;
+      expect(Math.abs(bounds.centerX - 500)).toBeLessThan(0.006);
+      expect(Math.abs(bounds.centerY - height / 2)).toBeLessThan(0.006);
+    }
+  });
+
+  it("is not moved without a page or an outline", () => {
+    const plain = sample({ tx: 3, ty: 4 });
+    expect(middleOfPage(plain, { overlayScale: 1, drawingScale: 0, pages: [] })).toEqual({ tx: 3, ty: 4 });
+    expect(middleOfPage({ ...plain, outerContours: [], holeContours: [] }, { overlayScale: 1, drawingScale: 0, pages })).toEqual({ tx: 3, ty: 4 });
   });
 });

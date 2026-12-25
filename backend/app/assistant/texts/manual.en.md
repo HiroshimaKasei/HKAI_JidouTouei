@@ -27,7 +27,7 @@ A strong reflection can cut a piece out of the outline. Change the light or turn
 # Laying it over the drawing
 Choose the sample in the list. On the drawing, drag with the left button to move the outline, with the right button to turn it. "Transform" on the right takes numbers for position and angle. "Line Properties" holds color, line type and thickness.
 If the part was photographed from the other side and its outline is the mirror image of the drawing, press "Mirror (left-right)" in "Transform". Pressing it again undoes it.
-A new sample takes over the placement of the sample before it.
+The first outline appears in the middle of the drawing. After that, a new sample takes over the placement of the sample before it.
 A hidden outline is not in the result PDF.
 To move only the view: wheel to zoom, drag with the middle button to pan. "Recenter Contour" moves only the view, never the outline.
 Size: in the inspector under "Overlay Settings" choose "Draw at true size" and enter the scale from the title block (5 for 5:1, 0.5 for 1:2). Only outlines captured after the size calibration have their true size. For others there is "Overlay Scale", which is only how large it looks.

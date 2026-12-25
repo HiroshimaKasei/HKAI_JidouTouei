@@ -68,6 +68,17 @@ export function transformedContourBounds(sample: SampleData, scale: number): { c
   return { centerX: (minX + maxX) * 0.5, centerY: (minY + maxY) * 0.5 };
 }
 
+// Placement of an outline in the middle of its page. Not moved while the size of the page is not known.
+export function middleOfPage(sample: SampleData, sizing: Sizing): Pick<SampleTransform, "tx" | "ty"> {
+  const { tx, ty } = sample.transform;
+  const page = sizing.pages[sample.pageNumber - 1];
+  const now = page ? transformedContourBounds(sample, drawnScale(sample, sizing)) : null;
+  if (!page || !now) return { tx, ty };
+  // Short numbers, because they are shown in the inspector.
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return { tx: round(tx + DISPLAY_PAGE_WIDTH / 2 - now.centerX), ty: round(ty + DISPLAY_PAGE_WIDTH * page.height / page.width / 2 - now.centerY) };
+}
+
 // Left-right as the operator sees it: on a turned outline that is mirrored points and the opposite angle.
 // Scale and rotation work around the centroid, so tx brings the middle of the outline back. ty never changes.
 export function toggleMirror(sample: SampleData, scale: number): Pick<SampleTransform, "tx" | "rotationDeg" | "mirrored"> {
