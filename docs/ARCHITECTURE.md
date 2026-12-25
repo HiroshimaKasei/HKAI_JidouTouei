@@ -5,7 +5,7 @@
 ## 1. Runtime deployment
 
 ```text
-Desktop icon -> bat/start.bat -> scripts/run.ps1
+Desktop icon -> bat/start.bat -> app/desktop/launch.py (no black window) -> scripts/run.ps1
     ├── program window (python -m app.desktop, WebView2), opened first
     ├── update from GitHub, packages, screens
     └── backend/run_server.py on 127.0.0.1:8020 (this PC only)
@@ -17,6 +17,7 @@ FastAPI app (backend/app/main.py)
     ├── /api/project => ProjectService + PdfExportService + ContourService
     ├── /api/daily-check => DailyCheck => CameraService + SamService
     ├── /api/assistant, /mcp => Assistant => llama-server (own process, graphics card)
+    │                                     => voice_program.py (own process: Whisper, VOICEVOX, Supertonic)
     └── / => frontend/dist React SPA (built by Vite)
                      |
                      ├── CameraPanel (live or frozen prompt canvas)
@@ -102,7 +103,7 @@ data/projects/<project_id>/
     contour.dxf                DXF from mask contour extraction
 ```
 
-`data/settings.json` (not part of any project, never committed) holds the settings: `auto_update`, `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`, `auto_outline`, `drawing_source` (`local`/`google`), the Drive folder IDs with their display paths, `assistant_enabled`, `assistant_operate`, `assistant_style` (`noda`/`polite`), `mcp_enabled`, `mcp_operate`, `drawing_scale` (how many times larger than the part the projection drawings are, 10 at first), and for the daily check `daily_size_mm` (the side that counts), `daily_other_mm`, `daily_tolerance_mm` and `daily_area` (`x, y, width, height` as parts of the uncropped picture; empty = the middle). A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save on the settings page. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
+`data/settings.json` (not part of any project, never committed) holds the settings: `auto_update`, `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`, `auto_outline`, `drawing_source` (`local`/`google`), the Drive folder IDs with their display paths, `assistant_enabled`, `assistant_operate`, `assistant_style` (`noda`/`polite`), `assistant_voice`, `assistant_speaker` (`zundamon`/`tsumugi`), `assistant_ears` (`large-v3-turbo`/`small`), `assistant_volume` (percent), `mcp_enabled`, `mcp_operate`, `drawing_scale` (how many times larger than the part the projection drawings are, 10 at first), and for the daily check `daily_size_mm` (the side that counts), `daily_other_mm`, `daily_tolerance_mm` and `daily_area` (`x, y, width, height` as parts of the uncropped picture; empty = the middle). A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save on the settings page. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
 
 `data/google/` (never committed) holds `account.json` (OAuth client and refresh token, encrypted with Windows DPAPI for the current Windows user) and `uploads.json` (the upload queue and which Drive file belongs to which project). `project.json` additionally stores `project_name` (the drawing's file name) and `source_drive_file_id`; both are empty in older projects.
 
@@ -116,7 +117,7 @@ Picture path with a plate reference: native frame -> one remap (undistort, plane
 
 **Reference piece** (`daily_check.py`, for the daily check and for the size calibration): takes the picture without the crop (`whole_picture`), cuts out the frame, lets SAM segment the piece in its middle, and fits a rectangle to the mask. If the mask is no rectangle, the coarse outline of the first look (`auto_outline.find_part`) is tried instead. Each side is then placed on the strongest change of brightness across it, twice, because the mask alone was up to 1 % off. The relation of the sides tells which one is the 10 mm side; more than 5 % off is `wrong_shape`. The daily check multiplies that side by `mm_per_px`, rounds to 0.01 mm and compares it with the tolerance; the other side is shown only. Outcomes: `ok`, `ng`, `measured` (not calibrated), `not_found`, `cut_off`, `wrong_shape`; the last three are no verdict. Today's result counts only as long as sizes, calibration and tolerance are the ones it was made with.
 
-`logs/assistant/` holds the log of llama-server and `<date>.jsonl` with every command an assistant or agent used. `models/assistant/` holds llama.cpp and the language model.
+`logs/assistant/` holds the logs of llama-server and of the voice process (never what was said) and `<date>.jsonl` with every command an assistant or agent used. `models/assistant/` holds llama.cpp, the language model, one folder per size of Whisper, and `voice-<version>-py<version>` with the voices and the packages for this Python.
 
 File naming is based on the saved `files` references; don't assume every filename above is fixed for older projects. `project.json` stores `schema_version` (default 2 for new saves), selected page, overlay scale, drawing scale, sample page, mm per pixel of each capture, raw contour geometry and style. `backend/app/routers/project.py:_normalize_payload` supplies compatibility defaults.
 
@@ -173,6 +174,7 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 | `GET /api/daily-check`, `POST /api/daily-check/measure` | Settings, today's result and history; measure |
 | `GET /api/assistant/status`, `/setup` | State of AI-chan, graphics memory, open question; model and download for the settings |
 | `POST /api/assistant/ask`, `/stop`, `/forget`, `/retry`, `/download`, `/download/cancel` | Question (the answer is a stream of JSON lines), stop, new conversation, start again, model files |
+| `POST /api/assistant/listen`, `/speak`, `/voice/download` | One spoken sentence as text (`expect` = name, question or answer), one sentence as sound, files of a size of Whisper |
 | `POST /api/assistant/screen`, `/cards/{id}/answer`, `/cards/{id}/finish` | What the page shows now; answer to a question on the screen, and how it ended |
 | `/mcp` | MCP over HTTP for agents on this PC; 404 while it is switched off |
 | `GET /api/drawings?query=` | PDFs under the drawing folder (on this PC or in Drive, by `drawing_source`) matched by relative path (NFKC, case-insensitive); capped, with `truncated` |
@@ -206,8 +208,9 @@ Problems with Google are answered as `detail: "google:<code>"`; `googleText.ts` 
 - `CropSection.tsx` and `cropMath.ts`: choosing the crop by dragging or typing; pixels of the whole picture throughout.
 - `desktop.ts`: the only place that knows the program window (`window.pywebview`): opens pages in the PC's own browser and sets the question asked before closing.
 - `CalibrationService`: lens solution, plate reference, when it may be applied, and the cached remap. `CameraService` only calls its `flatten` function.
-- `Assistant` (`backend/app/assistant/service.py`, after HKAI_AIKENSA): `gpu.py` reads the card through NVML, `local_ai.py` starts llama-server on a free port of 127.0.0.1 with a random key and ends it with the program, `chat.py` runs the conversation, `commands.py` holds the only things it may do. `numbers.py` holds back sentences with numbers that nobody looked up. The rules in `texts/prompt.ja.md` are the same for both ways of talking; the sentences that differ are in `texts/__init__.py`, and another way starts a new conversation. Commands of kind `O` put a question on the screen; the page itself then does it, as if the button had been pressed.
-- SAM comes first: while it works, llama-server is frozen (`winproc.py`). Memory is reserved for SAM when the reading memory of the model is chosen, and the assistant closes itself when less than 0.2 GB is free.
+- `Assistant` (`backend/app/assistant/service.py`, after HKAI_AIKENSA): `gpu.py` reads the card through NVML, `local_ai.py` starts llama-server on a free port of 127.0.0.1 with a random key and ends it with the program, `chat.py` runs the conversation, `commands.py` holds the only things it may do. `numbers.py` holds back sentences with numbers that nobody looked up. The rules in `texts/prompt.ja.md` are the same for both ways of talking; the sentences that differ are in `texts/__init__.py`, and another way starts a new conversation. Commands of kind `O` put a question on the screen for 30 seconds; the page itself then does it, as if the button had been pressed. `accept_outline` belongs to one outline (`outline_id`: capture, prediction, candidate): when the page reports another one, the question is withdrawn. `why_not` in `chat.py` refuses a step that the person did not name.
+- Her voice (`voice.py`): `voice_program.py` runs with the interpreter of this program, but with the packages of the downloaded folder (`voice_files.py`: fixed versions and SHA-256, wheels for Python 3.10 to 3.13); nothing is installed into `.venv`. It starts after the language model and takes only memory that is left over, otherwise the processor; when memory gets short it moves to the processor first. `hearing.py` drops what is said without her name. On the page, `useMicrophone.ts` cuts the sound into sentences, `useTalking.ts` runs the conversation (she hears nothing while she speaks), and a spoken はい goes the same way as the button.
+- SAM comes first: while it works, llama-server and the voice process are frozen (`winproc.py`). Memory is reserved for SAM when the reading memory of the model is chosen, and the assistant closes itself when less than 0.2 GB is free.
 - `AssistantFloat.tsx` keeps AI-chan off everything marked `data-keep-clear` (camera picture, drawing) and off text and buttons. `components/aichan/` draws her in code: outfits, animations, calendar. After three minutes without mouse or keyboard she eats okonomiyaki, once, and stops at once when somebody comes.
 - `SamService.configure`: switching model or device drops the loaded model and every cached embedding (they are model-specific) but keeps registered capture images; the UI discards its active capture after such a change.
 - Backend Pydantic models and TS types must be updated together on schema changes; verify legacy normalization.
@@ -220,7 +223,8 @@ Modelled on HKAI_AIKENSA, which runs on the same PCs. All names are separate: po
 
 - `bat/setup.bat` -> `scripts/setup.ps1`: missing Windows programs through WinGet, connection to GitHub for a folder from a ZIP, `.venv`, packages, screens, Desktop icon. Can be repeated. `data/` and `models/` are never touched, the venv is never deleted.
 - `scripts/create-shortcut.ps1` uses `IShellLinkW`. `WScript.Shell` converts names to the code page of the PC and cannot save "AI自動投影" on one that is not set to Japanese.
-- `bat/start.bat` -> `scripts/run.ps1`: holds the launcher mutex, opens the window, runs `update.ps1`, installs and builds what the update changed, runs the server. Exit codes of the server: 75 another one is still closing (wait), 76 the window was closed, 78 the port is taken.
+- `bat/start.bat` without options hands over to `backend/app/desktop/launch.py`, which runs `scripts/run.ps1` without a console and shows a message when the start fails before the window can. With `-NoUpdate` or `-Browser` the console stays visible.
+- `scripts/run.ps1`: holds the launcher mutex, opens the window, runs `update.ps1`, installs and builds what the update changed, runs the server. Exit codes of the server: 75 another one is still closing (wait), 76 the window was closed, 78 the port is taken.
 - `scripts/update.ps1`: `git ls-remote`, `fetch`, `merge --ff-only`. No force, reset, stash or rebase; local changes or commits stop the update with a warning. Never fails the start.
 - `.venv/.made-from`, `frontend/node_modules/.made-from`, `frontend/dist/.made-from` hold the hash of what they were made from. A start compares them, so an interrupted update is finished by the next start. Screens are built beside the old ones and then swapped.
 - `data/startup.json`: progress of the start, written by the scripts and the server, shown by `backend/app/desktop/loading.html`. Every code used needs a text there (tested).

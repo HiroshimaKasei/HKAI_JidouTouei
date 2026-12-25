@@ -34,6 +34,8 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 - Automatic update means that whatever is on `main` reaches the PCs at their next start. Test before pushing to `main`; consider a release branch once several PCs depend on it. The repository is readable without signing in.
 - Run for real on the development PC with a throwaway clone and a throwaway git remote (path with a space): first setup of a folder without `.git`, start from the icon, an update with new packages and screens (27 s), a second double-click, closing with unsaved work (No, then Yes), closing during the start, an occupied port.
 - Not run: WinGet installation of missing programs, a PC without internet during setup, and the factory PC itself.
+- The start without a black window was tried with a throwaway clone (update, build, second double-click): the console exists for a quarter of a second, minimised. The first start that installs this version still uses the old way.
+- When several test runs wrote at the same time, one save failed because Windows refused to rename the new folder for a moment (a virus scanner reading new files). Renaming is tried again for three seconds now (`services/folders.py`).
 
 ## Google Drive (added)
 
@@ -78,8 +80,12 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 
 ## AI-chan, GPU memory and MCP (added)
 
-- The character, conversation and process handling were taken over from HKAI_AIKENSA with its agent's explanations; the voice was left out.
-- **The real language model has not been run in this program.** All checks used a stand-in that speaks the same protocol. To do on a PC with a graphics card: download, start time, memory beside SAM ViT-B on 8 GB, and the quality of Japanese answers about this program's manual. The ずんだもん style (〜のだ) is an instruction with examples: how well a model of this size keeps to it, and whether the rules are followed as well as in です・ます, is not known yet. If not, choose です・ます in the settings.
+- The character, conversation and process handling were taken over from HKAI_AIKENSA with its agent's explanations; the voice followed later.
+- The real language model (Qwen3.5 4B, llama.cpp b13304) ran in this program on the development PC (RTX 5060, 25 December 2026): ready after 8 s, 3.3 GB, first words after about 0.3 s, orders after 1 to 2 s. About 20 questions in Japanese and English: the machine, her hobby, the daily check, mute, and all operations came out right in ずんだもん style. It once captured a picture when only 「確定して」 was said; a step that nobody named is refused since then (`why_not`). SAM ran on the processor there, so memory beside SAM ViT-B on the graphics card is still an estimate.
+- The voice ran for real there too, with computer voices as the speaker: Whisper large-v3-turbo about 3 s and small about 1 s per sentence on the processor, start 7 and 4 s, her sentences 0.4 to 2 s. With light noise both understood the orders and every はい / いいえ or gave no answer; they misheard 「マスクを確定」, and part numbers read out in English. A whole conversation (capture, はい, accept, はい, mute, silence, name) worked in both languages through the page.
+- **Not tested: a real microphone, people, the noise of the factory, Whisper on a graphics card, and the factory PC.** The program window shows the question for the microphone (checked with a pretend microphone); nobody has pressed 許可 there yet. Try one station before relying on it.
+- A spoken はい also accepts an outline, on request of the owner. The agent of HKAI_AIKENSA advised to leave that to a press on the screen: somebody may say はい without seeing the outline, or to a colleague. Guards: the はい has to stand alone, only while the question is open, never while she speaks, and only for the outline she asked about.
+- The terms of the ずんだもん voice were read for use inside the company, with the credit 「VOICEVOX:ずんだもん」 on the screen. A machine for another company needs a separate check.
 - Estimated need 3.1 to 3.4 GB; SAM ViT-B needs at most 2.9 GB (measured on an RTX 5060). With about 0.7 GB used by Windows both fit on 8 GB. SAM ViT-L and ViT-H need more and were not measured. Two assistants (this program and HKAI_AIKENSA) do not fit.
 - MCP is off by default and answers this PC only. It has no key of its own: any program of this Windows user can read inspections through it while it is on. Operating always needs a person at the screen.
 

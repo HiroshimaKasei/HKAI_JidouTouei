@@ -40,7 +40,7 @@ The current UI uses **Camera | PDF Overlay | Inspector** resizable panels. Langu
 - Three pages in the header: 日常点検 (daily check), 投影検査 (inspection) and 設定 (settings, with a tab for each subject). An open inspection stays as it is behind the others.
 - Daily check of the camera with a reference piece of 9 × 10 mm: SAM finds it inside a frame, a rectangle is fitted to its edges, and the 10 mm side has to be 10 mm within the tolerance. The 9 mm side only tells the sides apart and that it is the right piece. See [Daily check](#daily-check).
 - Left-right mirror for each sample (**左右反転**, above the drawing), for a drawing that shows the other side of the part. The result PDF is mirrored in the same way.
-- AI-chan, an assistant that runs on this PC's graphics card only, use of the graphics memory in the status bar, and an MCP server for other AI agents on this PC. All off by default. See [Assistant and MCP](#assistant-and-mcp).
+- AI-chan, an assistant that runs on this PC only, to type to or to talk with (microphone and voice), use of the graphics memory in the status bar, and an MCP server for other AI agents on this PC. All off by default. See [Assistant and MCP](#assistant-and-mcp).
 - Settings: drawing folder with search by part number, copy-to folder for saved results, SAM model and compute device, automatic update. Both folders can be Google Drive for desktop folders; that program does the syncing, not this app.
 - Google Drive after signing in with a Google account: pick drawing PDFs from a Drive folder, send the result PDF and the editable `.hkai` to another one after each save, and open a `.hkai` from Drive again to keep editing. See [Google Drive setup](#google-drive-setup). Tested against a simulated Google only so far.
 - Automatic outline: after a capture the app finds the one part in the middle and proposes its outline; the operator checks it and accepts it, or corrects it with clicks. It can be switched off in Settings. Measured on synthetic pictures only so far.
@@ -91,7 +91,7 @@ Setup never touches `data/` or `models/`, never replaces an unsuitable `.venv` a
 
 ## Daily operation
 
-- Start: the **AI自動投影** icon on the Desktop. The window opens at once and shows the update check, the installation of an update and the start. A small black window (the server) stays in the taskbar.
+- Start: the **AI自動投影** icon on the Desktop. The window opens at once and shows the update check, the installation of an update and the start. No black window is shown; when a start fails, a message says so. To see what the start does, run `bat\start.bat -NoUpdate`; the log is in `logs/`.
 - Stop: close the window. The server ends by itself. When an inspection is not saved, the window asks first.
 - A second double-click brings the open window to the front.
 
@@ -139,10 +139,13 @@ Results are kept in `data/daily_check/history.jsonl`. Measured on synthetic piec
 
 ## Assistant and MCP
 
-**AI-chan** (from HKAI_AIKENSA, without its voice) answers questions about the program, saved inspections, drawings and today's daily check. When allowed, she captures, opens a drawing or a project, or saves, each time only after somebody presses はい on the screen. She cannot accept an outline, delete or change settings, and does not judge parts. Asked what this machine is, she introduces the AI自動投影機: who developed it, since when it runs and how it works (`backend/app/assistant/texts/manual.*.md`, first section).
+**AI-chan** (from HKAI_AIKENSA) answers questions about the program, saved inspections, drawings and today's daily check. When allowed, she captures, accepts the outline on the screen (マスクを確定), opens a drawing or a project, or saves, each time only after somebody answers はい. A はい counts for one step, and for an outline only as long as the same outline is on the screen. She cannot delete or change settings, and does not judge parts: whether the outline follows the part is decided by the person who says はい. Asked what this machine is, she introduces the AI自動投影機: who developed it, since when it runs and how it works (`backend/app/assistant/texts/manual.*.md`, first section).
 
 - Switch on in 設定 → あい-ちゃん: **ダウンロード** (once, 3.4 GB: llama.cpp from GitHub and Qwen3.5 4B from Hugging Face, checked by SHA-256), then **あい-ちゃんを使う** and save. Questions and pictures do not leave the PC.
-- **話し方**: like ずんだもん (〜のだ, the default) or polite (です・ます). Only the wording changes, in Japanese answers. It is text only: no voice and no picture of ずんだもん is used.
+- **話し方**: like ずんだもん (〜のだ, the default) or polite (です・ます). Only the wording changes, in Japanese answers. No picture of ずんだもん is used.
+- **声とマイク** needs its own download (once): Whisper **large-v3-turbo** (default, 2.2 GB with the voices) or **small** (1.0 GB), both for Japanese and English; the other size can be added later. The microphone button in her window starts a conversation: no name is needed while it flows, and after 20 seconds of silence she waits for 「あい-ちゃん」. The speaker button mutes her. While a question is open, a spoken はい / いいえ answers it. The microphone opens only when the button is pressed; Windows and the window ask for permission the first time. Nothing that is said is stored or sent out.
+- Whisper uses the graphics card only when enough memory is free beside SAM and the language model. On an 8 GB card it usually works on the processor: about 3 seconds per sentence with large-v3-turbo, 1 second with small (measured on the development PC).
+- Her voice is VOICEVOX in Japanese (**VOICEVOX:ずんだもん**, for use inside the company, or **VOICEVOX:春日部つむぎ**; the credit has to stay visible) and Supertonic in English. Ask the rights holder before a machine with the ずんだもん voice goes to another company.
 - Needs an NVIDIA card with driver 551.61 or newer and about 3.4 GB of its memory. On an 8 GB card this fits beside Windows and SAM ViT-B, but not beside the AI-chan of HKAI_AIKENSA: switch on only one of them. While SAM works, she waits.
 
 **MCP** lets agents on this PC, such as Claude Code or Claude Desktop, look up the same things, and operate after はい if that is allowed too. What they read can go to the company behind the agent; pictures are not given out. Switch it on in 設定 → あい-ちゃん, then
