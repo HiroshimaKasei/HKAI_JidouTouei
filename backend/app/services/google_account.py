@@ -1,7 +1,7 @@
-"""Google sign-in for the main PC (OAuth 2.0 for desktop apps, loopback + PKCE).
+"""Google sign-in (OAuth 2.0 for desktop apps, loopback + PKCE).
 
 The company creates its own OAuth client of type "Desktop app" and loads its
-JSON file in the settings. Sign-in happens in the browser on the main PC; the
+JSON file in the settings. Sign-in happens in this PC's own browser; the
 answer comes back to 127.0.0.1. The refresh token and the client secret are
 encrypted with Windows DPAPI for the Windows user that runs the server and are
 never sent to any browser.

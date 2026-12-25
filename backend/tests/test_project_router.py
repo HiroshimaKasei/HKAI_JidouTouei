@@ -66,7 +66,7 @@ def test_save_load_repeated_preserves_multi_sample_and_dxf(tmp_path: Path, monke
     monkeypatch.setattr("app.state.project_service", svc)
 
     client = TestClient(app)
-    claim = client.post("/api/session/claim", json={"operator_name": "pytest"})
+    claim = client.post("/api/session/claim", json={})
     assert claim.status_code == 200
     token = claim.json()["token"]
     headers = {"X-Operator-Token": token}
@@ -133,7 +133,7 @@ def project_client(tmp_path: Path, monkeypatch):
     svc = ProjectService()
     monkeypatch.setattr(project_router, "project_service", svc)
     client = TestClient(app)
-    token = client.post("/api/session/claim", json={"operator_name": "pytest"}).json()["token"]
+    token = client.post("/api/session/claim", json={}).json()["token"]
     return client, {"X-Operator-Token": token}, svc
 
 

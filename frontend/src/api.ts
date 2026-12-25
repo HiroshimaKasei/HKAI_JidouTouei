@@ -1,10 +1,10 @@
-import type { CameraStatus, Flattening, PromptPoint, SampleData } from "./types/models";
+import type { CropBox } from "./cropMath";
+import type { CameraStatus, CropState, Flattening, PromptPoint, SampleData } from "./types/models";
 
-const BASE = (import.meta.env.VITE_API_BASE ?? (import.meta.env.DEV ? "http://127.0.0.1:8000" : "")).replace(/\/+$/, "");
+const BASE = (import.meta.env.VITE_API_BASE ?? (import.meta.env.DEV ? "http://127.0.0.1:8020" : "")).replace(/\/+$/, "");
 const OPERATOR_TOKEN_HEADER = "X-Operator-Token";
 
 let operatorToken = "";
-let heartbeatHandle: number | null = null;
 const operatorClientId = typeof window === "undefined" ? "" : (() => {
   const existing = window.sessionStorage.getItem("hkai-operator-client-id");
   if (existing) {
@@ -19,102 +19,34 @@ function apiUrl(path: string): string {
   return `${BASE}${path}`;
 }
 
-function withOperatorToken(headers?: HeadersInit): Headers {
-  const out = new Headers(headers ?? {});
-  if (operatorToken) {
-    out.set(OPERATOR_TOKEN_HEADER, operatorToken);
-  }
-  return out;
-}
-
-async function operatorPost(path: string, init?: RequestInit): Promise<Response> {
-  await ensureOperatorSession();
-  return fetch(apiUrl(path), {
-    ...init,
-    headers: withOperatorToken(init?.headers),
-  });
-}
-
-function startHeartbeat(): void {
-  if (heartbeatHandle !== null || !operatorToken || typeof window === "undefined") {
-    return;
-  }
-  heartbeatHandle = window.setInterval(() => {
-    void heartbeatOperatorSession();
-  }, 20000);
-}
-
-function stopHeartbeat(): void {
-  if (heartbeatHandle !== null && typeof window !== "undefined") {
-    window.clearInterval(heartbeatHandle);
-  }
-  heartbeatHandle = null;
-}
-
-export async function claimOperatorSession(operatorName = "operator"): Promise<{
-  granted: boolean;
-  token: string;
-  active: { locked: boolean; operator_name: string; client_ip: string; expires_in_seconds: number };
-}> {
+async function claimSession(): Promise<void> {
   const res = await fetch(apiUrl("/api/session/claim"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ operator_name: operatorName, client_id: operatorClientId }),
+    body: JSON.stringify({ client_id: operatorClientId }),
   });
   if (!res.ok) {
     throw new Error(await res.text());
   }
-  const body = (await res.json()) as {
-    granted: boolean;
-    token: string;
-    active: { locked: boolean; operator_name: string; client_ip: string; expires_in_seconds: number };
+  operatorToken = ((await res.json()) as { token: string }).token;
+}
+
+async function operatorPost(path: string, init?: RequestInit): Promise<Response> {
+  const send = () => {
+    const headers = new Headers(init?.headers);
+    headers.set(OPERATOR_TOKEN_HEADER, operatorToken);
+    return fetch(apiUrl(path), { ...init, headers });
   };
-  if (body.granted && body.token) {
-    operatorToken = body.token;
-    startHeartbeat();
-  }
-  return body;
-}
-
-export async function ensureOperatorSession(): Promise<void> {
-  if (operatorToken) {
-    return;
-  }
-  const claim = await claimOperatorSession();
-  if (!claim.granted || !claim.token) {
-    throw new Error(`Inspection is currently controlled by another operator (${claim.active.client_ip || "unknown"}).`);
-  }
-}
-
-export async function heartbeatOperatorSession(): Promise<void> {
   if (!operatorToken) {
-    return;
+    await claimSession();
   }
-  const res = await fetch(apiUrl("/api/session/heartbeat"), {
-    method: "POST",
-    headers: withOperatorToken(),
-  });
-  if (!res.ok) {
-    return;
+  const res = await send();
+  if (res.status !== 423) {
+    return res;
   }
-  const body = (await res.json()) as { ok: boolean };
-  if (!body.ok) {
-    operatorToken = "";
-    stopHeartbeat();
-  }
-}
-
-export async function releaseOperatorSession(): Promise<void> {
-  if (!operatorToken) {
-    return;
-  }
-  await fetch(apiUrl("/api/session/release"), {
-    method: "POST",
-    headers: withOperatorToken(),
-    keepalive: true,
-  });
-  operatorToken = "";
-  stopHeartbeat();
+  // The program was started again or another window was used: this one takes over.
+  await claimSession();
+  return send();
 }
 
 function hexToBlob(hex: string, type: string): Blob {
@@ -166,9 +98,9 @@ export async function getCameraStatus(): Promise<CameraStatus> {
   return res.json();
 }
 
-// `raw` shows the camera as it is, without flattening and cropping.
-export function frameUrl(raw = false): string {
-  return apiUrl(`/api/camera/frame?${raw ? "raw=true&" : ""}ts=${Date.now()}`);
+// `raw` shows the camera as it is, without straightening and crop; `whole` leaves out only the crop.
+export function frameUrl(raw = false, whole = false): string {
+  return apiUrl(`/api/camera/frame?${raw ? "raw=true&" : ""}${whole ? "whole=true&" : ""}ts=${Date.now()}`);
 }
 
 export async function uploadTestImage(file: File): Promise<CameraStatus> {
@@ -486,6 +418,7 @@ export type SettingsValues = {
   sam_model: string;
   sam_device: SamDevice;
   auto_outline: boolean;
+  auto_update: boolean;
   drawing_source: "local" | "google";
   // Drive folder IDs. The paths are only for display; the server looks them up itself.
   google_drawings_folder: string;
@@ -506,14 +439,13 @@ export type SamModelInfo = {
   status: "ready" | "missing_package" | "missing_checkpoint" | "unsupported";
 };
 
-// On LAN PCs `editable` is false, folder paths are blank and network/storage are null.
 export type SettingsInfo = {
-  editable: boolean;
   settings: SettingsValues;
   folders: { drawings: FolderState; export: FolderState; google_drawings: FolderState; google_export: FolderState };
   sam: { models: SamModelInfo[]; cuda_available: boolean; active_device: string; error: string };
-  network: { port: number; lan_addresses: string[]; trusted_cidrs: string[]; operator_lock_seconds: number } | null;
-  storage: { projects_dir: string; models_dir: string } | null;
+  storage: { projects_dir: string; models_dir: string };
+  // `update` is what the last start found on GitHub; null when it did not look.
+  program: { version: string; update: { state: string; code: string; args: Record<string, string> } | null };
   load_error: string;
   sam_changed?: boolean;
 };
@@ -584,6 +516,40 @@ export function drawingFileUrl(path: string): string {
   return apiUrl(`/api/drawings/file?path=${encodeURIComponent(path)}`);
 }
 
+export type CameraList = { devices: Array<{ model: string; serial: string }>; chosen: string; problem: string };
+
+export type CameraControl = {
+  name: string;
+  kind: "switch" | "number";
+  unit: string;
+  value: number | boolean;
+  locked: boolean;
+  min?: number;
+  max?: number;
+  integer?: boolean;
+};
+
+export type CameraControls = { serial: string; controls: CameraControl[]; saved: boolean; refused?: string[] };
+
+async function cameraRequest<T>(path: string, body?: object): Promise<T> {
+  const res = body
+    ? await operatorPost(`/api/camera/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    : await fetch(apiUrl(`/api/camera/${path}`));
+  if (!res.ok) throw await apiError(res);
+  return res.json();
+}
+
+export const getCameras = () => cameraRequest<CameraList>("devices");
+export const chooseCamera = (serial: string) => cameraRequest<CameraList>("device", { serial });
+export const setCameraOrientation = (degrees: number) => cameraRequest<CameraStatus>("orientation", { orientation_deg: degrees });
+export const getCameraControls = () => cameraRequest<CameraControls>("controls");
+export const setCameraControls = (values: Record<string, number | boolean>, save: boolean) => cameraRequest<CameraControls>("controls", { values, save });
+
+// `crop` is null when none was chosen or it belongs to another picture (state "problem").
+export type CropInfo = { state: CropState; picture: [number, number] | null; crop: CropBox | null };
+export const getCrop = () => cameraRequest<CropInfo>("crop");
+export const setCrop = (box: CropBox, enabled: boolean) => cameraRequest<CropInfo>("crop", { ...box, enabled });
+
 export type CalibrationRecord = {
   id: string;
   created_at: string;
@@ -596,7 +562,6 @@ export type CalibrationRecord = {
 };
 
 export type CalibrationStatus = {
-  editable: boolean;
   source: "camera" | "test";
   board: { dictionary: string; squares: number[]; corners: number; printed_square_mm: number };
   lens: CalibrationRecord | null;
@@ -650,7 +615,6 @@ export function boardPdfUrl(): string {
 
 // -- Google Drive. The sign-in and its tokens stay on the server. Errors read "google:<code>".
 export type GoogleStatus = {
-  editable: boolean;
   state: "no_client" | "signed_out" | "connected" | "reconnect";
   email: string;
   connected_at: string;

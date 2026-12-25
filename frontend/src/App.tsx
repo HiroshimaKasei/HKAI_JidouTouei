@@ -18,7 +18,6 @@ import {
   prepareEmbedding,
   predictMask,
   registerCaptureFile,
-  releaseOperatorSession,
   resolveApiPath,
   resolvePdfUrl,
   saveProject,
@@ -35,6 +34,7 @@ import { ProjectPicker } from "./components/ProjectPicker";
 import { SegmentationControls, type OutlineState } from "./components/SegmentationControls";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { translateStatus, useLocale } from "./i18n";
+import { askBeforeClosing } from "./desktop";
 import { useTheme } from "./theme";
 import type { CameraStatus, PromptPoint, SampleData, SampleStyle } from "./types/models";
 
@@ -45,6 +45,7 @@ const MIN_CAMERA_WIDTH = 300;
 const MIN_PDF_WIDTH = 480;
 const MIN_INSPECTOR_WIDTH = 370;
 const COMPACT_WIDTH = 1400;
+const CAMERA_STATUS_MS = 3000;
 
 function defaultPdfWidth() {
   return Math.max(MIN_PDF_WIDTH, window.innerWidth - DEFAULT_CAMERA_WIDTH - 410 - 40);
@@ -161,6 +162,8 @@ export function App() {
   const gestureRef = useRef<EditingSnapshot | null>(null);
   const activeWorkRef = useRef(false);
   const dirtyRef = useRef(false);
+  // Counts changes of the picture source, so that an older status answer is not shown.
+  const cameraChangeRef = useRef(0);
   selectedSampleIdRef.current = selectedSampleId;
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -376,14 +379,32 @@ export function App() {
         event.preventDefault();
         event.returnValue = "";
       }
-      void releaseOperatorSession();
     };
     window.addEventListener("beforeunload", onBeforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      void releaseOperatorSession();
-    };
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
+
+  // The camera can be unplugged, or come back, at any time.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const change = cameraChangeRef.current;
+      void getCameraStatus().then((next) => {
+        if (change === cameraChangeRef.current) {
+          setCameraStatus((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+        }
+      }).catch(() => undefined);
+    }, CAMERA_STATUS_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // The program window asks before it closes; a browser does it with "beforeunload".
+  const wouldLose = isDirty || isSaving || Boolean(captureId || frozenImageHex || prompts.length || isPredicting || segReady);
+  useEffect(() => {
+    const tell = () => askBeforeClosing(wouldLose ? t("closeUnsaved") : "");
+    tell();
+    window.addEventListener("pywebviewready", tell);
+    return () => window.removeEventListener("pywebviewready", tell);
+  }, [wouldLose, language]);
 
   function invalidatePredictions(clearMask = true) {
     predictTokenRef.current += 1;
@@ -425,7 +446,9 @@ export function App() {
     if (!confirmDiscardActiveSegmentation("openImage")) {
       return;
     }
+    cameraChangeRef.current += 1;
     const status = await uploadTestImage(file);
+    cameraChangeRef.current += 1;
     resetActiveSegmentation();
     setCameraStatus(status);
     setStatusText(`Image source selected: ${file.name}`);
@@ -435,7 +458,9 @@ export function App() {
     if (!confirmDiscardActiveSegmentation("returnLive")) {
       return;
     }
+    cameraChangeRef.current += 1;
     const status = await clearTestImage();
+    cameraChangeRef.current += 1;
     resetActiveSegmentation();
     setCameraStatus(status);
     setStatusText(status.camera_connected ? "Live camera preview restored" : "Live camera reconnecting...");
@@ -515,7 +540,7 @@ export function App() {
     ev.currentTarget.value = "";
   }
 
-  // A drawing picked from the folder on the main PC starts a new inspection
+  // A drawing picked from the drawing folder starts a new inspection
   // exactly like an uploaded PDF: the file itself is saved as source.pdf.
   async function onOpenDrawing(drawing: DrawingEntry): Promise<boolean> {
     if (saveInFlightRef.current || !confirmDiscardIfDirty("newInspection")) {
@@ -911,7 +936,7 @@ export function App() {
       return true;
   }
 
-  // A project file in Drive first comes to the main PC; from there it is an ordinary project.
+  // A project file in Drive first comes to this PC; from there it is an ordinary project.
   async function onLoadDriveProject(fileId: string): Promise<boolean> {
     if (saveInFlightRef.current || !confirmDiscardIfDirty("loadAnother")) return false;
     const opened = await openDriveProject(fileId);

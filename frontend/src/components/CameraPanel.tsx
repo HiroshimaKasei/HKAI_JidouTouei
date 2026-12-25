@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { frameUrl } from "../api";
 import { flatteningProblem } from "../calibrationText";
+import { cameraProblem } from "../cameraText";
 import { translate, type Language } from "../i18n";
 import type { CameraStatus, PromptPoint } from "../types/models";
 
@@ -207,7 +208,12 @@ export function CameraPanel({
         <strong>{translate(language, frozenImageHex ? "frozenCapture" : !cameraStatus ? "cameraUnavailable" : cameraStatus.mode === "test" ? "loadedSource" : "liveSource")}</strong>
         {cameraStatus?.mode === "camera" && !cameraStatus.camera_connected ? <span className="warn">{translate(language, "reconnecting")}</span> : null}
       </div>
+      {cameraStatus?.mode === "camera" && !cameraStatus.camera_connected && cameraProblem(language, cameraStatus.error_code)
+        ? <p className="flattening-note warn" role="status">{cameraProblem(language, cameraStatus.error_code)}</p> : null}
       {flatteningNote()}
+      {!frozenImageHex && cameraStatus?.crop?.state === "on" && cameraStatus.crop.crop
+        ? <p className="flattening-note">{translate(language, "cropInUse")}: {cameraStatus.crop.crop.width} × {cameraStatus.crop.crop.height} px</p> : null}
+      {!frozenImageHex && cameraStatus?.crop?.state === "problem" ? <p className="flattening-note warn" role="status">{translate(language, "cropProblem")}</p> : null}
       <div
         ref={wrapperRef}
         className="camera-canvas"

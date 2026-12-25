@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
 import { cancelGoogleSignIn, disconnectGoogle, getGoogleStatus, setGoogleClient, startGoogleSignIn, type GoogleStatus } from "../api";
+import { inProgramWindow, openInBrowser } from "../desktop";
 import { errorText, googleMessage } from "../googleText";
 import { translate, type Language, type TranslationKey } from "../i18n";
 
 type Props = {
   language: Language;
-  editable: boolean;
   status: GoogleStatus | null;
   onStatus: (status: GoogleStatus) => void;
 };
@@ -22,7 +22,7 @@ const SETUP_STEPS: TranslationKey[] = ["googleSetup1", "googleSetup2", "googleSe
 
 // Signing in happens on Google's own page in another tab. This page only starts
 // it and watches the server until the answer has arrived there.
-export function GoogleConnection({ language, editable, status, onStatus }: Props) {
+export function GoogleConnection({ language, status, onStatus }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [signInUrl, setSignInUrl] = useState("");
@@ -57,12 +57,14 @@ export function GoogleConnection({ language, editable, status, onStatus }: Props
   }
 
   function signIn() {
-    // Opened by the click itself, because browsers block tabs opened later.
-    const tab = window.open("about:blank", "_blank");
+    // The program window uses the PC's own browser: Google refuses to sign in inside it. In a browser the tab is
+    // opened by the click itself, because tabs opened later are blocked.
+    const tab = inProgramWindow() ? null : window.open("about:blank", "_blank");
     void run(async () => {
       try {
         const { auth_url } = await startGoogleSignIn();
         setSignInUrl(auth_url);
+        openInBrowser(auth_url);
         if (tab) {
           tab.opener = null;
           tab.location.replace(auth_url);
@@ -90,23 +92,22 @@ export function GoogleConnection({ language, editable, status, onStatus }: Props
       <div className="settings-field settings-inline">
         {state ? <span className={chip}>{t(STATE_KEYS[state])}</span> : <span role="status">{t("loading")}</span>}
         {status?.email ? <span>{t("googleAccount")}: <strong>{status.email}</strong></span> : null}
-        {!editable ? <span className="hint inline">{t("hiddenOnLan")}</span> : null}
       </div>
-      {editable && state === "no_client" ? (
+      {state === "no_client" ? (
         <details className="google-setup" open>
           <summary>{t("googleSetup")}</summary>
           <ol>{SETUP_STEPS.map((step) => <li key={step}>{t(step)}</li>)}</ol>
           <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">console.cloud.google.com</a>
         </details>
       ) : null}
-      {editable && signingIn ? (
+      {signingIn ? (
         <div className="settings-notice" role="status">
           <p>{t("googleWaiting")}</p>
           {signInUrl ? <p><a href={signInUrl} target="_blank" rel="noreferrer">{t("googleOpenPage")}</a></p> : null}
           <button type="button" onClick={() => void run(cancelGoogleSignIn)} disabled={busy}>{t("cancel")}</button>
         </div>
       ) : null}
-      {editable && state ? (
+      {state ? (
         <>
           <div className="settings-field settings-inline">
             {!signingIn && (state === "signed_out" || state === "reconnect")

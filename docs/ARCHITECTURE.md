@@ -5,11 +5,13 @@
 ## 1. Runtime deployment
 
 ```text
-Company LAN browsers
-    │ HTTP to main PC :8000 (same origin)
+Desktop icon -> bat/start.bat -> scripts/run.ps1
+    ├── program window (python -m app.desktop, WebView2), opened first
+    ├── update from GitHub, packages, screens
+    └── backend/run_server.py on 127.0.0.1:8020 (this PC only)
     ▼
 FastAPI app (backend/app/main.py)
-    ├── /api/health + session operator lease
+    ├── /api/health, /api/session (window token), /api/system
     ├── /api/camera => CameraService => IC4 DFK 33UX178
     ├── /api/sam => SamService => PyTorch + official SAM ViT-B
     ├── /api/project => ProjectService + PdfExportService + ContourService
@@ -21,7 +23,7 @@ FastAPI app (backend/app/main.py)
                      └── InspectionInspector (samples and styles)
 ```
 
-The FastAPI process creates singleton services in `backend/app/state.py`. Run **one backend worker** by design: camera, SAM capture state and operator lock are process-local. Multiple Uvicorn workers would break that assumption unless state is externalized.
+The FastAPI process creates singleton services in `backend/app/state.py`. Run **one backend worker** by design: camera, SAM capture state and window token are process-local. Multiple Uvicorn workers would break that assumption unless state is externalized.
 
 ## 2. Operator and source flow
 
@@ -31,20 +33,26 @@ App.tsx -> api.ts -> FastAPI
   GET /api/camera/frame              JPEG, downscaled preview
   POST /api/camera/test-image        switches to uploaded image mode
   POST /api/camera/test-image/clear  returns to physical camera
-  POST /api/camera/orientation       rotates 0/90/180/270 (default 90)
+  POST /api/camera/orientation       rotates 0/90/180/270 (default 90), saved
   POST /api/camera/capture           full-res rotated PNG hex + capture ID
   POST /api/sam/prepare              cache SAM embedding for capture
   POST /api/sam/predict              prompt points -> mask candidates
   POST /api/sam/accept               accepted mask + contours
 ```
 
-Mutation endpoints require `X-Operator-Token`, obtained from `/api/session/claim` and renewed through `/api/session/heartbeat`; `/release` relinquishes it. Read endpoints are subject to the trusted-LAN IP check but not general user login. Distinguish this safety mechanism from authentication/authorization.
+Changes require `X-Operator-Token`, obtained from `/api/session/claim`. The newest window wins; a window that gets 423 claims again and repeats its request. The token keeps other web pages in a browser on this PC from operating the program: they cannot send that header. It is not a login. A middleware in `main.py` answers only clients on the loopback address that ask for `127.0.0.1`, `localhost` or `::1`.
+
+### Camera
+
+`IC4Camera` (`ic4_camera.py`) holds the SDK calls; `CameraService` runs them in one capture thread and hands other threads' work to it through a queue. The camera is chosen by serial number; when a chosen camera is not connected the service reports it and never takes another one. At every open it sets what decides the geometry of the picture (full size, no offset, no mirroring), trigger off, then the saved picture values. Colours are converted by the SDK (`SnapSink` with BGR8).
+
+`data/camera.json` (never committed): `serial` (empty = automatic, DFK 33UX178 first), `orientation_deg`, `controls` per serial number, and `crops` (section 5). Values that were never saved are left as the camera has them. Exposure is limited to 1 s, because longer ones would stop the live picture. `error_code` in the status (`no_sdk`, `no_driver`, `none_connected`, `not_found`, `open_failed`, `transmission`, `lost`) picks the text in `cameraText.ts`. `transmission` means that the camera answers but picture data gets lost on the USB connection.
 
 ## 3. Image-space and PDF-space contracts
 
 ### Image
 
-- Physical camera frame native orientation is 3072×2048 (nominal DFK IMX178). `CameraService._rotate` is applied consistently for preview and capture, with default `orientation_deg=90`; full capture is thus nominally 2048×3072.
+- Physical camera frame native orientation is 3072×2048 (nominal DFK IMX178). `CameraService` rotates preview and capture alike, by default `orientation_deg=90`; full capture is thus nominally 2048×3072.
 - Preview is constrained by `get_live_preview_frame(max_width=1280)` and delivered as JPEG. The SAM capture remains original rotated image size and is PNG-encoded.
 - `CameraPanel.imageLayout()` computes containment factor `min(canvas_w/image_w, canvas_h/image_h)` plus offset; pointer positions are inverted into frozen-image pixel coordinates before prompting. No camera zoom.
 - `PromptPoint.label`: 1 positive, 0 negative. SAM masks, prompts, contour points and saved capture must share one orientation.
@@ -90,13 +98,15 @@ data/projects/<project_id>/
     contour.dxf                DXF from mask contour extraction
 ```
 
-`data/settings.json` (not part of any project, never committed) holds workstation settings: `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`, `auto_outline`, `drawing_source` (`local`/`google`), and the Drive folder IDs with their display paths. A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save from the settings dialog. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
+`data/settings.json` (not part of any project, never committed) holds the settings: `auto_update`, `drawings_dir`, `export_dir`, `export_result_pdf`, `export_archive`, `drawing_selection` (`both`/`folder`/`upload`), `sam_model`, `sam_device`, `auto_outline`, `drawing_source` (`local`/`google`), and the Drive folder IDs with their display paths. A missing, unreadable or hand-edited file falls back to defaults per field and is not overwritten until the next save from the settings dialog. `sam_device` defaults to the `SAM_DEVICE` environment variable until settings are saved once.
 
 `data/google/` (never committed) holds `account.json` (OAuth client and refresh token, encrypted with Windows DPAPI for the current Windows user) and `uploads.json` (the upload queue and which Drive file belongs to which project). `project.json` additionally stores `project_name` (the drawing's file name) and `source_drive_file_id`; both are empty in older projects.
 
 `data/calibration/` (never committed) holds `lens.json` (camera matrix, distortion, the views it came from) and `plate.json` (board corners on the plate, crop margin, on/off). Replaced files are kept in `history/`. Coordinates are unrotated camera pixels. Each file records the camera (model and serial number), picture size and source; the plate also records which lens calibration it belongs to. If any of these do not match, captures stay unflattened and the UI says why.
 
-Picture path with a plate reference: native frame -> one remap (undistort, plane homography, quarter turn towards the preview orientation, crop to the board outline plus margin) -> preview, capture, SAM. The output keeps the camera's own resolution. `GET /api/camera/frame?raw=true` shows the picture before correction.
+**Crop** (`crops` in `data/camera.json`): the last step before preview, capture and SAM, cut out without scaling. It is stored in pixels of the upright, straightened picture together with that picture's size and the plate reference (`plate`) it was chosen with. When either is different, the whole picture is used and the UI says so (`state: problem`). Changing the rotation turns the crop along. Opened images have their own crop, so trying it does not touch the camera's.
+
+Picture path with a plate reference: native frame -> one remap (undistort, plane homography, quarter turn towards the preview orientation, crop to the board outline plus margin) -> preview, capture, SAM. The output keeps the camera's own resolution. `GET /api/camera/frame?raw=true` shows the picture before correction, `?whole=true` the picture before the crop.
 
 File naming is based on the saved `files` references; don't assume every filename above is fixed for older projects. `project.json` stores `schema_version` (default 2 for new saves), selected page, overlay scale, sample page, raw contour geometry and style. `backend/app/routers/project.py:_normalize_payload` supplies compatibility defaults.
 
@@ -121,12 +131,13 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 | Route | Meaning |
 |---|---|
 | `GET /api/health/` | Camera/SAM state |
-| `GET /api/session/status` | Lock status |
-| `POST /api/session/claim` | Claim current operator token |
-| `POST /api/session/heartbeat` | Renew lease |
-| `POST /api/session/release` | Release lease |
+| `POST /api/session/claim` | Token for this window; an earlier window's token ends |
+| `POST /api/system/quit` | End the server. Sent by the program window when it closes (`X-HKAI-Window` header) |
 | `GET /api/camera/status` / `/frame` | Camera state/preview |
-| `POST /api/camera/orientation` | Change camera rotation |
+| `POST /api/camera/orientation` | Change and save the rotation |
+| `GET /api/camera/devices`, `POST /api/camera/device` | Connected cameras; choose one by serial number (empty = automatic) |
+| `GET /api/camera/controls`, `POST /api/camera/controls` | Picture values with their limits; apply `values` at once, keep them with `save` |
+| `GET /api/camera/crop`, `POST /api/camera/crop` | Crop and whether it is in use; choose (`x`, `y`, `width`, `height`) and switch with `enabled` |
 | `POST /api/camera/test-image` / `/clear` | Uploaded image source mode |
 | `POST /api/camera/capture` | Full-res image capture |
 | `POST /api/sam/register-image` | Register existing PNG for SAM redo |
@@ -140,20 +151,20 @@ Uploads are spooled with limits: archive 1 GiB, source PDF 256 MiB, each sample 
 | `GET /api/project/{project_id}/result.pdf` | Derived vector PDF |
 | `GET /api/project/{project_id}/{project_id}.hkai` | Editable archive |
 | `GET /api/project/{project_id}/samples/{sample_id}/{name}` | Capture/mask/contour/DXF |
-| `GET /api/settings` | Settings view. Main PC (loopback): everything. LAN clients: no folder paths, network or storage details |
-| `POST /api/settings` | Validate and save settings, apply SAM model/device. Main PC only, operator lock required; field errors as `{field, code}` |
-| `GET /api/settings/folders?path=` | Sub-folder listing for the folder chooser. Main PC only |
-| `GET /api/calibration` | Calibration status. LAN clients: read-only |
+| `GET /api/settings` | Settings, folder states, models, program version and result of the last update check |
+| `POST /api/settings` | Validate and save settings, apply SAM model/device; field errors as `{field, code}` |
+| `GET /api/settings/folders?path=` | Sub-folder listing for the folder chooser |
+| `GET /api/calibration` | Calibration status |
 | `GET /api/calibration/board.pdf` | Printable A3 board, the same as in HKAI_AIKENSA |
-| `POST /api/calibration/lens/views`, `/lens/views/remove-last`, `/lens/views/clear`, `/lens/solve`, `/lens/save` | Lens step. Main PC only, operator lock required. Refusals are `ok: false` with a `code` |
+| `POST /api/calibration/lens/views`, `/lens/views/remove-last`, `/lens/views/clear`, `/lens/solve`, `/lens/save` | Lens step. Refusals are `ok: false` with a `code` |
 | `POST /api/calibration/plate/detect`, `/plate/preview`, `/plate/save`, `/plate/enabled` | Plate step, same rules. Nothing is used before `/plate/save` |
 | `GET /api/drawings?query=` | PDFs under the drawing folder (on this PC or in Drive, by `drawing_source`) matched by relative path (NFKC, case-insensitive); capped, with `truncated` |
-| `GET /api/google` | Sign-in state. LAN clients get the state only, not the account |
-| `POST /api/google/client`, `/connect`, `/connect/cancel`, `/disconnect` | OAuth client file and sign-in. Main PC only, operator lock required |
+| `GET /api/google` | Sign-in state and account |
+| `POST /api/google/client`, `/connect`, `/connect/cancel`, `/disconnect` | OAuth client file and sign-in |
 | `GET /api/google/callback` | Google sends the browser back here (loopback only; single-use `state`, PKCE) |
-| `GET /api/google/folders?parent=`, `/folder?link=` | Drive folder chooser. Main PC only |
-| `GET /api/google/projects?query=`, `POST /api/google/projects/open` | `.hkai` files in the results folder; open one (operator lock) |
-| `GET /api/google/uploads?project_id=`, `POST /api/google/uploads/retry` | Upload queue state; try again now (operator lock) |
+| `GET /api/google/folders?parent=`, `/folder?link=` | Drive folder chooser |
+| `GET /api/google/projects?query=`, `POST /api/google/projects/open` | `.hkai` files in the results folder; open one |
+| `GET /api/google/uploads?project_id=`, `POST /api/google/uploads/retry` | Upload queue state; try again now |
 | `GET /api/drawings/file?path=` | One listed PDF by relative path, or by Drive file ID; rejects absolute paths, `..`, backslashes, non-PDFs and files outside the chosen folder |
 
 Problems with Google are answered as `detail: "google:<code>"`; `googleText.ts` holds the texts.
@@ -169,8 +180,11 @@ Problems with Google are answered as `detail: "google:<code>"`; `googleText.ts` 
 - `GoogleConnection.tsx`, `DriveFolderField.tsx`: sign-in and folder choice in the settings. `DriveUploadStatus.tsx`: what the server knows about uploads, beside the save state.
 - `GoogleAccount` (sign-in, tokens), `GoogleDrive` (Drive v3 over `httpx`), `DriveLibrary` (listings cached for 60 s), `DriveUploadService` (queue); built together in `google_services.py`.
 - `DrawingPicker.tsx`: server-side search of the drawing folder by part number / file name; opening a drawing starts a new inspection through the same path as Open PDF.
-- `SettingsDialog.tsx`: loads the settings view on open; editable only when the server says so. It owns no workflow state: `App.tsx` keeps the last settings view and decides which open-drawing controls to show.
+- `SettingsDialog.tsx`: loads the settings view on open. It owns no workflow state: `App.tsx` keeps the last settings view and decides which open-drawing controls to show.
 - `SettingsService`: validation and atomic persistence of `data/settings.json`. `sam_models.py`: the list of selectable models and whether each has its package and checkpoint.
+- `CameraSection.tsx`: camera, rotation and picture values. Sends one request at a time while a slider moves; asks before unsaved values are dropped. `CameraSettingsStore` keeps `data/camera.json`.
+- `CropSection.tsx` and `cropMath.ts`: choosing the crop by dragging or typing; pixels of the whole picture throughout.
+- `desktop.ts`: the only place that knows the program window (`window.pywebview`): opens pages in the PC's own browser and sets the question asked before closing.
 - `CalibrationService`: lens solution, plate reference, when it may be applied, and the cached remap. `CameraService` only calls its `flatten` function.
 - `SamService.configure`: switching model or device drops the loaded model and every cached embedding (they are model-specific) but keeps registered capture images; the UI discards its active capture after such a change.
 - Backend Pydantic models and TS types must be updated together on schema changes; verify legacy normalization.
@@ -179,19 +193,22 @@ Problems with Google are answered as `detail: "google:<code>"`; `googleText.ts` 
 
 ## 8. Start, logging and deployment
 
-- `setup_workstation.bat`: interactive Windows onboarding; runs software preparation, then creates the operator's desktop shortcut. Does not launch the server.
-- Prerequisite path: Node.js 20+ with npm, the Visual C++ x64 runtime, and standalone 64-bit Python (3.11 preferred for a new venv). If missing, setup requests approved WinGet packages or stops with manual instructions. The venv is never deleted automatically.
-- `prepare_lan.bat`: checks runtimes, requests missing prerequisites via WinGet, provisions the local venv, checks Python dependencies/imports and builds the locked frontend. Windows requirements include IC4 bindings; the native camera driver and SAM weights are separately provisioned.
-- `create_desktop_shortcut.bat`: creates `AI自動投影.lnk` for the daily launcher using the local multiresolution camera icon.
-- `launch_operator.bat`: health checks port 8000, starts one server, creates `logs/server.pid` and output logs, opens browser.
-- `stop_operator.bat`: kills recorded process tree.
-- Only the main PC runs setup, the server and stop. A LAN client uses a browser; closing a tab does not stop the server. An operator must check save/export status before stopping.
-- Default trusted CIDRs include private ranges; restrict to actual company subnet(s). Production single origin at port 8000; never port-forward publicly.
+Modelled on HKAI_AIKENSA, which runs on the same PCs. All names are separate: port 8020 instead of 8000, mutexes `HKAI-JidouTouei-*`, WebView2 profile in `data/window`. Only one of the two programs can have the same camera open.
+
+- `bat/setup.bat` -> `scripts/setup.ps1`: missing Windows programs through WinGet, connection to GitHub for a folder from a ZIP, `.venv`, packages, screens, Desktop icon. Can be repeated. `data/` and `models/` are never touched, the venv is never deleted.
+- `scripts/create-shortcut.ps1` uses `IShellLinkW`. `WScript.Shell` converts names to the code page of the PC and cannot save "AI自動投影" on one that is not set to Japanese.
+- `bat/start.bat` -> `scripts/run.ps1`: holds the launcher mutex, opens the window, runs `update.ps1`, installs and builds what the update changed, runs the server. Exit codes of the server: 75 another one is still closing (wait), 76 the window was closed, 78 the port is taken.
+- `scripts/update.ps1`: `git ls-remote`, `fetch`, `merge --ff-only`. No force, reset, stash or rebase; local changes or commits stop the update with a warning. Never fails the start.
+- `.venv/.made-from`, `frontend/node_modules/.made-from`, `frontend/dist/.made-from` hold the hash of what they were made from. A start compares them, so an interrupted update is finished by the next start. Screens are built beside the old ones and then swapped.
+- `data/startup.json`: progress of the start, written by the scripts and the server, shown by `backend/app/desktop/loading.html`. Every code used needs a text there (tested).
+- Closing the window sends `POST /api/system/quit`; when the server is still starting, the window process waits for it and then ends it.
+- Google sign-in opens in the PC's own browser, because Google refuses embedded ones. The answer arrives at `http://127.0.0.1:8020/api/google/callback`.
+- Logs: `logs/server.log`, `logs/update.log`, `logs/window-error.log`.
 
 ## 9. Future feature boundaries
 
 Per-user authentication, two-way Drive synchronization and PDF-native coordinate migration are **planned** but not present in this snapshot. Do not fabricate endpoints or test results for them. Preserve local-first project behavior when adding those features.
 
-### Access-control design boundary
+### Access from other PCs
 
-A future deployment decision must define identities and roles: read-only users may view approved projects and downloads; operators additionally control the camera and modify projects; administrators manage access, trusted networks and server-side credentials. Authentication, per-project authorization, audit and session expiry must be enforced server-side. The current LAN allowlist and operator lease provide none of those identity guarantees; read endpoints remain accessible to allowed LAN clients. Do not expose port 8000 publicly or add default credentials.
+The program had a LAN mode until December 2026; it was removed on request. Bringing it back needs real authentication, per-project authorization, audit and session expiry on the server, not only an address list. Do not simply bind to another address.

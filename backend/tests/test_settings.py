@@ -18,8 +18,6 @@ from app.services.project_service import ProjectService
 from app.services.sam_service import SamService
 from app.services.settings_service import AppSettings, SettingsService, SettingsValidationError
 
-MAIN_PC = ("127.0.0.1", 50000)
-LAN_PC = ("192.168.10.25", 50000)
 
 
 class _FakeSam:
@@ -35,8 +33,8 @@ class _FakeSam:
 
 
 def _operator(client: TestClient) -> dict[str, str]:
-    claim = client.post("/api/session/claim", json={"operator_name": "pytest", "client_id": "settings-test"})
-    assert claim.status_code == 200 and claim.json()["granted"]
+    claim = client.post("/api/session/claim", json={"client_id": "settings-test"})
+    assert claim.status_code == 200
     return {"X-Operator-Token": claim.json()["token"]}
 
 
@@ -54,14 +52,6 @@ def fake_sam(monkeypatch) -> _FakeSam:
     fake = _FakeSam()
     monkeypatch.setattr(settings_router, "sam_service", fake)
     return fake
-
-
-@pytest.fixture(autouse=True)
-def _release_operator_lock():
-    yield
-    from app.state import operator_session_service
-
-    operator_session_service.__init__(ttl_seconds=300)
 
 
 # ---- settings store -------------------------------------------------------
@@ -123,35 +113,13 @@ def test_validation_reports_every_folder_problem(tmp_path: Path, monkeypatch) ->
 
 # ---- settings API ---------------------------------------------------------
 
-def test_lan_clients_read_a_reduced_view_and_cannot_change_settings(tmp_path: Path, isolated_settings, fake_sam) -> None:
-    drawings = tmp_path / "drawings"
-    drawings.mkdir()
-    isolated_settings.save(isolated_settings.validate({"drawings_dir": str(drawings)}))
-
-    remote = TestClient(app, client=LAN_PC)
-    body = remote.get("/api/settings").json()
-    assert body["editable"] is False
-    assert body["settings"]["drawings_dir"] == ""
-    assert body["folders"]["drawings"] == {"configured": True, "ok": True, "code": ""}
-    assert body["network"] is None and body["storage"] is None
-    assert str(drawings) not in json.dumps(body)
-
-    headers = _operator(remote)
-    denied = remote.post("/api/settings", json={"drawing_selection": "upload"}, headers=headers)
-    assert denied.status_code == 403
-    assert remote.get("/api/settings/folders").status_code == 403
-    assert isolated_settings.get().drawing_selection == "both"
-    assert fake_sam.configured == []
-
-
-def test_main_pc_needs_the_operator_lock_then_saves_and_applies_sam(tmp_path: Path, isolated_settings, fake_sam, monkeypatch) -> None:
+def test_saving_needs_the_window_token_and_applies_sam(tmp_path: Path, isolated_settings, fake_sam, monkeypatch) -> None:
     export = tmp_path / "export"
     export.mkdir()
-    local = TestClient(app, client=MAIN_PC)
+    local = TestClient(app)
 
     view = local.get("/api/settings").json()
-    assert view["editable"] is True
-    assert view["network"]["trusted_cidrs"]
+    assert set(view["program"]) == {"version", "update"} and view["settings"]["auto_update"] is True
     assert view["storage"]["projects_dir"]
     assert [model["id"] for model in view["sam"]["models"]][0] == "sam_vit_b"
     assert next(model for model in view["sam"]["models"] if model["id"] == "sam3")["status"] == "unsupported"
@@ -179,12 +147,12 @@ def test_main_pc_needs_the_operator_lock_then_saves_and_applies_sam(tmp_path: Pa
     assert isolated_settings.get().sam_model == "sam_vit_b"
 
 
-def test_folder_chooser_lists_subfolders_on_the_main_pc(tmp_path: Path) -> None:
+def test_folder_chooser_lists_subfolders(tmp_path: Path) -> None:
     (tmp_path / "b-folder").mkdir()
     (tmp_path / "A-folder").mkdir()
     (tmp_path / ".hidden").mkdir()
     (tmp_path / "file.pdf").write_bytes(b"x")
-    local = TestClient(app, client=MAIN_PC)
+    local = TestClient(app)
 
     listing = local.get("/api/settings/folders", params={"path": str(tmp_path)}).json()
     assert [folder["name"] for folder in listing["folders"]] == ["A-folder", "b-folder"]
@@ -204,7 +172,7 @@ def test_drawings_are_found_by_part_number_and_cannot_escape_the_folder(tmp_path
     secret = tmp_path / "secret.pdf"
     secret.write_bytes(_pdf_bytes("secret"))
 
-    client = TestClient(app, client=LAN_PC)
+    client = TestClient(app)
     assert client.get("/api/drawings").status_code == 404
 
     isolated_settings.save(isolated_settings.validate({"drawings_dir": str(root)}))
@@ -250,7 +218,7 @@ def test_unavailable_drawing_folder_is_reported_not_crashed(tmp_path: Path, isol
     isolated_settings.save(isolated_settings.validate({"drawings_dir": str(root)}))
     root.rmdir()  # e.g. Google Drive for desktop is not running
 
-    client = TestClient(app, client=LAN_PC)
+    client = TestClient(app)
     assert client.get("/api/drawings").status_code == 503
     assert client.get("/api/settings").json()["folders"]["drawings"] == {"configured": True, "ok": False, "code": "not_found"}
 
@@ -279,7 +247,7 @@ def project_store(tmp_path: Path, monkeypatch) -> Path:
 
 
 def test_save_copies_selected_artifacts_to_the_export_folder(tmp_path: Path, project_store: Path, isolated_settings) -> None:
-    client = TestClient(app, client=MAIN_PC)
+    client = TestClient(app)
     headers = _operator(client)
 
     first = _save(client, headers).json()
@@ -309,7 +277,7 @@ def test_export_folder_failure_keeps_the_local_save_and_is_reported(tmp_path: Pa
     isolated_settings.save(isolated_settings.validate({"export_dir": str(export)}))
     export.rmdir()
 
-    client = TestClient(app, client=MAIN_PC)
+    client = TestClient(app)
     response = _save(client, _operator(client))
 
     assert response.status_code == 200

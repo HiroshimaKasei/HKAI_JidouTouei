@@ -5,7 +5,7 @@ import { CameraPanel } from "./CameraPanel";
 import type { PromptPoint } from "../types/models";
 
 vi.mock("../api", () => ({
-  frameUrl: () => "http://127.0.0.1:8000/api/camera/frame",
+  frameUrl: () => "http://127.0.0.1:8020/api/camera/frame",
   uploadTestImage: vi.fn(),
 }));
 
@@ -16,7 +16,7 @@ function setup(onAddPoint: (p: PromptPoint) => void) {
       frozenSize={{ width: 1000, height: 500 }}
       promptPoints={[]}
       maskHex={""}
-      cameraStatus={{ camera_available: false, camera_connected: false, camera_name: "TEST", mode: "test", last_error: "" }}
+      cameraStatus={{ camera_connected: false, camera_name: "TEST", mode: "test", last_error: "" }}
       segmentationReady
       onAddPoint={onAddPoint}
       onOpenImage={vi.fn().mockResolvedValue(undefined)}
@@ -116,15 +116,27 @@ describe("CameraPanel flattening note", () => {
     render(<CameraPanel frozenImageHex="" frozenSize={null} promptPoints={[]} maskHex="" cameraStatus={null}
       segmentationReady={false} onAddPoint={vi.fn()} onOpenImage={vi.fn()} onReturnToLive={vi.fn()} language="en" {...props} />);
   }
-  const camera = { camera_available: true, camera_connected: true, camera_name: "DFK 33UX178", mode: "camera" as const, last_error: "" };
+  const camera = { camera_connected: true, camera_name: "DFK 33UX178", mode: "camera" as const, last_error: "" };
 
   it.each([
     [{ state: "on" as const, code: "" }, "Flattening and cropping: on"],
     [{ state: "problem" as const, code: "other_camera" }, "Flattening is not in use: This is not the camera that was calibrated. Calibrate again."],
-    [{ state: "none" as const, code: "plate_missing" }, "The plate is not registered. In Settings, open Camera calibration and lay the A3 board on the plate."],
+    [{ state: "none" as const, code: "plate_missing" }, "The plate is not registered. In Settings, open Camera and calibration and lay the A3 board on the plate."],
   ])("tells the operator about %o", (flattening, text) => {
     show({ cameraStatus: { ...camera, flattening } });
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("shows the crop in use, and when it does not fit any more", () => {
+    show({ cameraStatus: { ...camera, crop: { state: "on", crop: { width: 1800, height: 1800 } } } });
+    expect(screen.getByText("Crop: 1800 × 1800 px")).toBeInTheDocument();
+    show({ cameraStatus: { ...camera, crop: { state: "problem", crop: null } } });
+    expect(screen.getByText(/crop does not fit the present picture/)).toBeInTheDocument();
+  });
+
+  it("says why the camera gives no picture", () => {
+    show({ cameraStatus: { ...camera, camera_connected: false, error_code: "transmission" } });
+    expect(screen.getByText(/picture data is lost on the way/)).toBeInTheDocument();
   });
 
   it("stays silent when calibration was never started, and describes a frozen picture by how it was taken", () => {

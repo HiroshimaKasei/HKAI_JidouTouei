@@ -40,11 +40,17 @@ export type SampleData = {
 // Flattening and cropping by the plate reference (settings > camera calibration).
 export type Flattening = { state: "none" | "off" | "on" | "problem"; code: string };
 
+export type CropState = "none" | "off" | "on" | "problem";
+
 export type CameraStatus = {
-  camera_available: boolean;
   camera_connected: boolean;
   camera_name: string;
+  camera_serial?: string;
   mode: "camera" | "test";
   last_error: string;
+  // Why there is no picture; texts in cameraText.ts.
+  error_code?: string;
+  orientation_deg?: number;
+  crop?: { state: CropState; crop: { width: number; height: number } | null };
   flattening?: Flattening;
 };

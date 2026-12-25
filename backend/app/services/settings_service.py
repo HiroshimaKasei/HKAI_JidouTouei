@@ -24,9 +24,9 @@ def _env_sam_device() -> str:
 
 @dataclass(frozen=True)
 class AppSettings:
-    """Workstation settings kept on the main PC in data/settings.json.
+    """Workstation settings, kept in data/settings.json.
 
-    `drawings_dir` and `export_dir` are plain folders on the main PC. A folder
+    `drawings_dir` and `export_dir` are plain folders on this PC. A folder
     synced by Google Drive for desktop works there, but the application cannot
     confirm that such a sync has finished. The `google_*` values are Drive folder
     IDs reached with the signed-in account; the paths are only for display.
@@ -41,6 +41,8 @@ class AppSettings:
     sam_device: str = "auto"
     # Outline the part in the middle of the picture right after a capture.
     auto_outline: bool = True
+    # Look for updates on GitHub at every start (read by scripts/update.ps1).
+    auto_update: bool = True
     drawing_source: str = "local"
     google_drawings_folder: str = ""
     google_drawings_path: str = ""

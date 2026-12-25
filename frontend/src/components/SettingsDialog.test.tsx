@@ -2,12 +2,20 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  browseDrive, browseFolders, cancelGoogleSignIn, disconnectGoogle, driveFolderFromLink, getCalibration, getGoogleStatus, getSettings, getUploads, retryUploads,
+  browseDrive, browseFolders, cancelGoogleSignIn, disconnectGoogle, driveFolderFromLink, getCalibration, getCrop, getGoogleStatus, getSettings, getUploads, retryUploads,
   saveSettings, setGoogleClient, SettingsValidationError, startGoogleSignIn, type CalibrationStatus, type GoogleStatus, type SettingsInfo, type UploadStatus,
 } from "../api";
 import { SettingsDialog } from "./SettingsDialog";
 
 vi.mock("../api", () => ({
+  getCameraStatus: vi.fn().mockResolvedValue({ camera_connected: false, camera_name: "", mode: "camera", last_error: "", error_code: "none_connected", orientation_deg: 90 }),
+  getCameras: vi.fn().mockResolvedValue({ devices: [], chosen: "", problem: "" }),
+  getCameraControls: vi.fn(),
+  setCameraControls: vi.fn(),
+  setCameraOrientation: vi.fn(),
+  chooseCamera: vi.fn(),
+  getCrop: vi.fn().mockResolvedValue({ state: "none", picture: null, crop: null }),
+  setCrop: vi.fn(),
   getCalibration: vi.fn(),
   calibrationAction: vi.fn(),
   boardPdfUrl: () => "/board.pdf",
@@ -35,11 +43,10 @@ vi.mock("../api", () => ({
 
 function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
   return {
-    editable: true,
     settings: {
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: "both", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: false, drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
+      auto_outline: false, auto_update: true, drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
     folders: {
       drawings: { configured: true, ok: true, code: "" }, export: { configured: false, ok: false, code: "" },
@@ -54,15 +61,15 @@ function info(patch: Partial<SettingsInfo> = {}): SettingsInfo {
       ],
       cuda_available: false, active_device: "cpu", error: "",
     },
-    network: { port: 8000, lan_addresses: ["192.168.10.5"], trusted_cidrs: ["127.0.0.1/32", "192.168.0.0/16"], operator_lock_seconds: 300 },
     storage: { projects_dir: "C:\\app\\data\\projects", models_dir: "C:\\app\\models" },
+    program: { version: "ebb73fa (2026-12-25)", update: { state: "done", code: "up_to_date", args: {} } },
     load_error: "",
     ...patch,
   };
 }
 
 function google(patch: Partial<GoogleStatus> = {}): GoogleStatus {
-  return { editable: true, state: "no_client", email: "", connected_at: "", client_id: "", signing_in: false, error: "", ...patch };
+  return { state: "no_client", email: "", connected_at: "", client_id: "", signing_in: false, error: "", ...patch };
 }
 
 const connected = google({ state: "connected", email: "inspection@example.com" });
@@ -89,7 +96,7 @@ describe("SettingsDialog", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
-  it("shows folders, models with the reason they cannot be chosen, and read-only network facts", async () => {
+  it("shows folders, models with the reason they cannot be chosen, and the program version", async () => {
     vi.mocked(getSettings).mockResolvedValue(info());
     renderDialog();
 
@@ -102,9 +109,10 @@ describe("SettingsDialog", () => {
     expect(screen.getByRole("radio", { name: "SAM 3" })).toBeDisabled();
     expect(screen.getByText(/SAM 3 needs Python 3.12 or later, a CUDA GPU/)).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "GPU (CUDA)" })).toBeDisabled();
-    expect(screen.getByText("http://192.168.10.5:8000")).toBeInTheDocument();
-    expect(screen.getByText("192.168.0.0/16")).toBeInTheDocument();
-    expect(screen.getByText(/are not a login/)).toBeInTheDocument();
+    const program = screen.getByRole("region", { name: "This program" });
+    expect(within(program).getByText("ebb73fa (2026-12-25)")).toBeInTheDocument();
+    expect(within(program).getByText("Up to date")).toBeInTheDocument();
+    expect(within(program).getByRole("checkbox", { name: "Update from GitHub at every start" })).toBeChecked();
   });
 
   it("saves edited values, reports them to the app and closes", async () => {
@@ -121,7 +129,7 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith({
       drawings_dir: "G:\\Shared drives\\Drawings", export_dir: "G:\\Shared drives\\Results", export_result_pdf: true, export_archive: false,
       drawing_selection: "folder", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: false, drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
+      auto_outline: false, auto_update: true, drawing_source: "local", google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
     expect(onClose).toHaveBeenCalled();
@@ -180,41 +188,54 @@ describe("SettingsDialog", () => {
     expect(screen.queryByRole("group", { name: "Browse" })).not.toBeInTheDocument();
   });
 
-  it("is read-only on LAN PCs and never shows folder locations there", async () => {
-    vi.mocked(getSettings).mockResolvedValue(info({
-      editable: false, network: null, storage: null,
-      settings: { ...info().settings, drawings_dir: "", export_dir: "" },
-    }));
-    const { onClose } = renderDialog();
+  it("says why the program was not updated and can switch updates off", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info({ program: { version: "", update: { state: "warn", code: "local_changes", args: {} } } }));
+    vi.mocked(saveSettings).mockResolvedValue(info());
+    renderDialog();
+    expect(await screen.findByText("Not updated, because files were changed on this PC")).toBeInTheDocument();
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Update from GitHub at every start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ auto_update: false })));
+  });
 
-    expect(await screen.findByText(/can only be changed in a browser on the main PC/)).toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save settings" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "SAM ViT-B" })).toBeDisabled();
-    expect(screen.getAllByText("Shown on the main PC only").length).toBeGreaterThanOrEqual(3);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onClose).toHaveBeenCalled();
+  it("signs in with the PC's own browser from the program window", async () => {
+    vi.mocked(getSettings).mockResolvedValue(info());
+    vi.mocked(getGoogleStatus).mockResolvedValue(google({ state: "signed_out" }));
+    vi.mocked(startGoogleSignIn).mockResolvedValue({ auth_url: "https://accounts.google.com/x" });
+    const tab = vi.spyOn(window, "open").mockReturnValue(null);
+    const open_external = vi.fn().mockResolvedValue(true);
+    window.pywebview = { api: { open_external } };
+    try {
+      renderDialog();
+      fireEvent.click(await screen.findByRole("button", { name: "Sign in with Google" }));
+      await waitFor(() => expect(open_external).toHaveBeenCalledWith("https://accounts.google.com/x"));
+      expect(tab).not.toHaveBeenCalled();
+    } finally {
+      delete window.pywebview;
+    }
   });
 
   it("summarises the calibration and opens its page without losing unsaved settings", async () => {
     const calibration = {
-      editable: true, source: "camera", board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
+      source: "camera", board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
       lens: { id: "l", created_at: "2026-12-24T10:00:00+09:00", source: "camera", camera_name: "DFK 33UX178" }, plate: null,
       session: { views: 0, min_views: 8, coverage: [[0]], solved: null },
       flattening: { state: "none", code: "plate_missing" }, margin_range: [-6, 12], load_error: false,
     } as CalibrationStatus;
     vi.mocked(getSettings).mockResolvedValue(info());
     vi.mocked(getCalibration).mockResolvedValue(calibration);
+    vi.mocked(getCrop).mockResolvedValueOnce({ state: "on", picture: [2048, 3072], crop: { x: 0, y: 0, width: 1800, height: 1800 } });
     const onCalibrationClosed = vi.fn();
     const { onClose } = renderDialog({ onCalibrationClosed });
     fireEvent.change(await screen.findByRole("textbox", { name: "Drawing folder" }), { target: { value: "D:\\new" } });
-    const section = screen.getByRole("region", { name: "Camera calibration" });
+    const section = screen.getByRole("region", { name: "Camera and calibration" });
     expect(await within(section).findByText("Done")).toBeInTheDocument();
+    expect(within(section).getByText("1800 × 1800 px")).toBeInTheDocument();
     expect(within(section).getByText("Not done")).toBeInTheDocument();
 
-    fireEvent.click(within(section).getByRole("button", { name: "Open camera calibration" }));
-    const page = await screen.findByRole("dialog", { name: "Camera calibration" });
+    fireEvent.click(within(section).getByRole("button", { name: "Open camera and calibration" }));
+    const page = await screen.findByRole("dialog", { name: "Camera and calibration" });
     fireEvent.keyDown(page, { key: "Escape" });
     await waitFor(() => expect(page).not.toBeInTheDocument());
     expect(onCalibrationClosed).toHaveBeenCalledTimes(1);

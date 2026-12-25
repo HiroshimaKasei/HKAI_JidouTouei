@@ -1,54 +1,50 @@
+"""Runs the server for this PC only. scripts/run.ps1 starts it; see app/services/lifecycle.py for the exit codes."""
+
 from __future__ import annotations
 
+import logging
 import socket
+import sys
 
 import uvicorn
 
-from app.config import DEFAULT_HOST, DEFAULT_PORT, LAN_DEFAULT_HOST, LAN_DEFAULT_PORT
+from app import config
+from app.desktop import startup_status
+from app.desktop.single_instance import SERVER, InstanceLock
+from app.services import lifecycle
 
 
-def _local_ipv4_addresses() -> list[str]:
-    names = {socket.gethostname(), "localhost"}
-    ips: set[str] = set()
-    for name in names:
+def port_in_use() -> bool:
+    with socket.socket() as probe:
+        probe.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR), 1)
         try:
-            for info in socket.getaddrinfo(name, None, family=socket.AF_INET, type=socket.SOCK_STREAM):
-                ip = info[4][0]
-                if ip and not ip.startswith("127."):
-                    ips.add(ip)
+            probe.bind((config.HOST, config.PORT))
         except OSError:
-            continue
-    return sorted(ips)
+            return True
+    return False
 
 
-def print_access_urls(host: str, port: int) -> None:
-    if host in {"127.0.0.1", "localhost"}:
-        print(f"HKAI server URL: http://127.0.0.1:{port}")
-        return
-
-    print(f"HKAI local URL: http://127.0.0.1:{port}")
-    ips = _local_ipv4_addresses()
-    if not ips:
-        print("HKAI LAN URL: Unable to detect LAN IPv4 automatically.")
-        return
-    print("HKAI LAN URLs:")
-    for ip in ips:
-        print(f"  http://{ip}:{port}")
-
-
-def main() -> None:
-    host = LAN_DEFAULT_HOST
-    port = LAN_DEFAULT_PORT
-
-    # For development script compatibility, allow opting into localhost defaults.
-    if host == "":
-        host = DEFAULT_HOST
-    if port <= 0:
-        port = DEFAULT_PORT
-
-    print_access_urls(host, port)
-    uvicorn.run("app.main:app", host=host, port=port, reload=False)
+def main() -> int:
+    lock = InstanceLock(SERVER)
+    if not lock.acquired:
+        print("AI自動投影 is already running on this PC.", file=sys.stderr)
+        return lifecycle.ALREADY_RUNNING_EXIT
+    if port_in_use():
+        print(f"Port {config.PORT} is used by another program.", file=sys.stderr)
+        return lifecycle.PORT_IN_USE_EXIT
+    startup_status.write("server", "running", "starting")
+    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        handlers=[logging.StreamHandler(), logging.FileHandler(config.LOG_DIR / "server.log", "w", encoding="utf-8")])
+    # The screens ask for a camera picture several times a second; those lines would hide everything else.
+    server = uvicorn.Server(uvicorn.Config("app.main:app", host=config.HOST, port=config.PORT, access_log=False,
+                                           log_config=None, timeout_graceful_shutdown=5))
+    lifecycle.set_stop(lambda: setattr(server, "should_exit", True))
+    server.run()
+    if not server.started:
+        return 1
+    return lifecycle.QUIT_EXIT if lifecycle.quit_requested() else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

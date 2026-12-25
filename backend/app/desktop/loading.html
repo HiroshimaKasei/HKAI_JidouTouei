@@ -1,0 +1,121 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>AI自動投影</title><style>
+:root{--bg:#f2f5f7;--card:#fff;--line:#d1dce2;--fg:#20313c;--mute:#516572;
+--ok:#18794e;--warn:#a45a00;--bad:#b42318;--run:#315f78}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);cursor:progress;user-select:none;
+font-family:'Segoe UI','Yu Gothic UI','Meiryo',sans-serif}
+.wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px}
+.head{display:flex;align-items:center;gap:22px}
+.logo svg{width:92px;height:92px;display:block}
+.title{font-size:46px;font-weight:700;letter-spacing:2px;line-height:1}
+.sub{margin-top:10px;font-size:22px;color:var(--mute)}
+.sub small{font-size:16px;margin-left:10px}
+.card{width:min(760px,92vw);background:var(--card);border:1px solid var(--line);border-radius:14px;
+padding:4px 28px}
+.step{display:grid;grid-template-columns:34px 1fr auto;align-items:center;gap:18px;padding:16px 0;
+border-top:1px solid var(--line)}
+.step:first-child{border-top:0}
+.ic{width:30px;height:30px;border-radius:50%;border:3px solid var(--line);display:flex;align-items:center;
+justify-content:center;font-size:16px;font-weight:700;color:#fff}
+.running .ic{border-color:var(--run);border-right-color:transparent;animation:spin .9s linear infinite}
+.done .ic{background:var(--ok);border-color:var(--ok)}
+.warn .ic{background:var(--warn);border-color:var(--warn)}
+.failed .ic{background:var(--bad);border-color:var(--bad)}
+.skipped .ic{color:var(--mute)}
+.name{font-size:22px;font-weight:600}
+.name small{display:block;margin-top:2px;font-size:14px;font-weight:400;color:var(--mute)}
+.pending .name,.skipped .name{color:var(--mute)}
+.det{max-width:330px;text-align:right;font-size:17px;color:var(--mute)}
+.det small{display:block;font-size:13px}
+.running .det{color:var(--run)}.warn .det{color:var(--warn)}.failed .det{color:var(--bad)}
+.bar{width:min(760px,92vw);height:5px;border-radius:3px;background:var(--line);overflow:hidden;position:relative}
+.bar i{position:absolute;top:0;bottom:0;width:28%;border-radius:3px;background:var(--run);
+animation:slide 1.5s ease-in-out infinite}
+.foot{width:min(760px,92vw);display:flex;align-items:center;justify-content:space-between;gap:20px}
+.hint{display:flex;align-items:center;gap:12px;padding:12px 18px;border-radius:10px;
+background:#eaf2f6;color:#23485d;font-size:18px}
+.hint b{flex:none;width:26px;height:26px;border-radius:50%;background:var(--run);color:var(--bg);
+display:flex;align-items:center;justify-content:center;font-size:16px}
+.hint small{display:block;font-size:14px;opacity:.8}
+.time{flex:none;font-size:17px;color:var(--mute);font-variant-numeric:tabular-nums}
+.err{display:none;width:min(760px,92vw);padding:16px 20px;border-radius:10px;border:1px solid var(--bad);
+background:#fdf0ee}
+.err .h{font-size:22px;font-weight:700;color:var(--bad)}
+.err .h small{font-size:15px;font-weight:400;margin-left:10px}
+.err p{margin:8px 0 0;font-size:16px;color:var(--fg)}
+.err p small{display:block;color:var(--mute);font-size:14px}
+body.is-failed{cursor:default}body.is-failed .bar,body.is-failed .hint{display:none}body.is-failed .err{display:block}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes slide{0%{left:-28%}100%{left:100%}}
+</style></head><body><div class="wrap">
+<div class="head"><div class="logo">__LOGO__</div><div><div class="title">AI自動投影</div>
+<div class="sub" id="sub"></div></div></div>
+<div class="card" id="steps"></div>
+<div class="bar"><i></i></div>
+<div class="err" id="err"><div class="h" id="errh"></div><p id="errp"></p></div>
+<div class="foot"><div class="hint"><b>i</b><div>起動中です。もう一度ダブルクリックする必要はありません。
+<small>AI自動投影 is starting. No need to double-click again.</small></div></div>
+<div class="time" id="time"></div></div>
+</div><script>
+var URL_=__URL__,LOGS=__LOGS__;
+var STEP={update:['更新の確認','Checking for updates'],install:['更新の適用','Installing the update'],
+server:['サーバーの起動','Starting the server'],screen:['画面を開く','Opening the screen']};
+var MSG={
+'update.fetch':['GitHub に接続中… (つながらないときは、このまま起動します)','Contacting GitHub… (without internet it starts anyway)'],
+'update.up_to_date':['最新です ({head})','Up to date ({head})'],
+'update.updated':['更新しました ({from} → {to})','Updated ({from} → {to})'],
+'update.offline':['接続できません。今のバージョンで起動します','Offline: starting the present version'],
+'update.disabled':['自動更新はオフです','Automatic update is off'],
+'update.not_git':['GitHub とつながっていません','Not connected to GitHub'],
+'update.local_changes':['このPCで変更されたファイルがあるため、更新しません','Files were changed on this PC: not updated'],
+'update.diverged':['更新できません (担当者に連絡してください)','Not updated (tell the person in charge)'],
+'update.merge_failed':['更新を取り込めません。今のバージョンで起動します','Could not apply: starting the present version'],
+'update.failed':['確認できません。今のバージョンで起動します','Check failed: starting the present version'],
+'install.none':['必要ありません','Not needed'],
+'install.packages':['プログラム部品を更新中… (数分かかります)','Updating program packages… (takes minutes)'],
+'install.screens':['画面を作成中… (1分ほどかかります)','Building the screens… (about a minute)'],
+'install.done':['準備できました','Ready'],
+'install.packages_failed':['部品を更新できません。次の起動でもう一度試します','Package update failed; trying again next time'],
+'install.screens_failed':['画面を作成できません。前の画面を使います','Build failed: the earlier screens are used'],
+'server.waiting':['応答を待っています…','Waiting for the server…'],
+'server.starting':['起動中…','Starting…'],
+'server.closing':['前の画面の終了を待っています…','Waiting for the earlier one to close…'],
+'server.ready':['起動しました','Started'],
+'server.failed':['起動できませんでした (コード {code})','Could not start (code {code})'],
+'server.port':['ポート {port} を別のソフトが使っています','Port {port} is used by another program'],
+'server.no_screens':['画面がありません。bat\\setup.bat を実行してください','No screens: run bat\\setup.bat'],
+'server.another':['別の AI自動投影 が動いています','Another one is running'],
+'screen.loading':['読み込み中…','Loading…']};
+var ERR={failed:['起動できませんでした','Could not start',
+'このウィンドウを閉じて、もう一度起動してください。直らないときは bat\\setup.bat を実行します。ログ: {logs}',
+'Close this window and start again. If that does not help, run bat\\setup.bat. Logs: {logs}'],
+timeout:['サーバーが応答しません','The server does not answer',
+'{url} の応答を待ち続けています。長く続くときは、このウィンドウを閉じてもう一度起動してください。ログ: {logs}',
+'Still waiting for {url}. If it takes long, close this window and start again. Logs: {logs}']};
+var ICON={done:'✓',warn:'!',failed:'×',skipped:'–',pending:'',running:''};
+var since=Date.now()/1000;
+function fill(s,a){return s.replace(/\{(\w+)\}/g,function(m,k){return a&&a[k]!=null?a[k]:m;});}
+function el(tag,cls,ja,en){var e=document.createElement(tag);if(cls)e.className=cls;
+if(ja!=null){e.appendChild(document.createTextNode(ja));if(en){var s=document.createElement('small');
+s.textContent=en;e.appendChild(s);}}return e;}
+window.startupStatus=function(v){
+since=v.since||since;var box=document.getElementById('steps');box.textContent='';
+v.steps.forEach(function(st){var row=el('div','step '+st.state);var ic=el('div','ic');
+ic.textContent=ICON[st.state]||'';row.appendChild(ic);var n=STEP[st.id]||[st.id,''];
+row.appendChild(el('div','name',n[0],n[1]));var m=st.state!=='pending'&&MSG[st.id+'.'+st.code];
+row.appendChild(m?el('div','det',fill(m[0],st.args),fill(m[1],st.args)):el('div','det'));
+box.appendChild(row);});
+var failed=!!v.error;document.body.className=failed?'is-failed':'';
+document.getElementById('sub').innerHTML='';var sub=document.getElementById('sub');
+sub.appendChild(document.createTextNode(failed?'起動できません':'起動しています…'));
+var sm=document.createElement('small');sm.textContent=failed?'Could not start':'Starting…';sub.appendChild(sm);
+if(failed){var e=ERR[v.error.code]||ERR.failed,a={url:URL_,logs:LOGS};
+for(var k in v.error.args)a[k]=v.error.args[k];var h=document.getElementById('errh');h.textContent=e[0];
+var hs=document.createElement('small');hs.textContent=e[1];h.appendChild(hs);var p=document.getElementById('errp');
+p.textContent=fill(e[2],a);var ps=document.createElement('small');ps.textContent=fill(e[3],a);p.appendChild(ps);}
+tick();};
+function tick(){var t=document.getElementById('time');if(!t)return;var s=Math.max(0,Math.floor(Date.now()/1000-since));
+t.textContent='経過 '+Math.floor(s/60)+':'+('0'+s%60).slice(-2);}
+window.startupStatus({steps:[{id:'server',state:'running',code:'waiting',args:{}},
+{id:'screen',state:'pending',code:'',args:{}}]});tick();setInterval(tick,1000);
+</script></body></html>

@@ -1,16 +1,25 @@
 from __future__ import annotations
 
+from concurrent.futures import Future, TimeoutError
 from dataclasses import dataclass
+import logging
 from pathlib import Path
-from typing import Any, Callable
+import queue
 import threading
 import time
+from typing import Any, Callable
 import uuid
 
 import cv2
 import numpy as np
 
 from app.services.calibration_service import NativeFrame
+from app.services.camera_settings import ORIENTATIONS, CameraSettingsStore, Crop
+from app.services.ic4_camera import CameraError, IC4Camera
+
+log = logging.getLogger(__name__)
+MAX_FPS = 10.0
+_ROTATIONS = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
 
 
 @dataclass
@@ -23,296 +32,260 @@ class CaptureFrame:
 
 
 class CameraService:
-    def __init__(self, flatten: Callable[[NativeFrame], np.ndarray | None] | None = None) -> None:
+    """Holds the newest picture of the chosen camera, or an opened test image instead.
+
+    Only the capture thread touches the open camera; other threads hand it work with `_on_camera`.
+    """
+
+    def __init__(self, flatten: Callable[[NativeFrame], np.ndarray | None] | None = None, plate_id: Callable[[], str] = str,
+                 store: CameraSettingsStore | None = None, camera: Any = None, start: bool = True) -> None:
         self._lock = threading.RLock()
         self._flatten = flatten
-        self._camera_key = ""
+        self._plate_id = plate_id
+        self._store = store or CameraSettingsStore()
+        self._camera = camera or IC4Camera()
+        self._info: dict[str, str] | None = None  # model and serial while connected
+        self._latest: np.ndarray | None = None
+        self._error = ""
+        self._error_code = ""
         self._test_mode_image: np.ndarray | None = None
+        self._test_name = ""
         self._last_capture: CaptureFrame | None = None
-        self._latest_native_frame: np.ndarray | None = None
-        self._camera_name = "DISCONNECTED"
-        self._camera_available = False
-        self._connected = False
-        self._ic4 = None
-        self._grabber = None
-        self._snap_sink = None
-        self._stop_event = threading.Event()
+        self._stop = threading.Event()
+        self._wake = threading.Event()  # something changed: do not wait any longer
+        self._work: queue.SimpleQueue[tuple[Callable[[Any], Any], Future[Any]]] = queue.SimpleQueue()
         self._worker: threading.Thread | None = None
-        self._last_error = ""
-        self._orientation_deg = 90
+        if start:
+            self._worker = threading.Thread(target=self._run, name="camera", daemon=True)
+            self._worker.start()
 
-        self._discover_and_start()
+    # -- capture thread --
+    def _pause(self, seconds: float) -> None:
+        self._wake.wait(max(seconds, 0))
+        self._wake.clear()
 
-    def _discover_and_start(self) -> None:
-        try:
-            import imagingcontrol4 as ic4  # type: ignore
-        except Exception:
-            with self._lock:
-                self._camera_available = False
-                self._camera_name = "IC4 not available"
-                self._connected = False
-            return
-
-        with self._lock:
-            self._ic4 = ic4
-            self._camera_available = True
-            self._camera_name = "IC4 available"
-
-        self._start_worker()
-
-    def _start_worker(self) -> None:
-        if self._worker and self._worker.is_alive():
-            return
-        self._stop_event.clear()
-        self._worker = threading.Thread(target=self._acquisition_loop, daemon=True)
-        self._worker.start()
-
-    def _find_device(self):
-        # IC4 API variants differ by package release; this method probes safely.
-        ic4 = self._ic4
-        if ic4 is None:
-            return None
-
-        if hasattr(ic4, "Library") and hasattr(ic4.Library, "init"):
-            try:
-                ic4.Library.init()
-            except Exception:
-                pass
-
-        devices = []
-        try:
-            if hasattr(ic4, "DeviceEnum") and hasattr(ic4.DeviceEnum, "devices"):
-                devices = list(ic4.DeviceEnum.devices())
-            elif hasattr(ic4, "DeviceEnum") and hasattr(ic4.DeviceEnum, "list"):
-                devices = list(ic4.DeviceEnum.list())
-        except Exception:
-            devices = []
-
-        if not devices:
-            return None
-
-        for dev in devices:
-            name = str(getattr(dev, "model_name", "") or getattr(dev, "display_name", "") or dev)
-            if "DFK 33UX178" in name:
-                return dev
-        return devices[0]
-
-    def _open_camera(self) -> None:
-        ic4 = self._ic4
-        if ic4 is None:
-            raise RuntimeError("IC4 module unavailable")
-
-        device = self._find_device()
-        if device is None:
-            raise RuntimeError("No IC4 camera detected")
-
-        grabber = ic4.Grabber()
-        try:
-            grabber.device_open(device)
-
-            snap_sink = ic4.SnapSink()
-            if hasattr(grabber, "stream_setup"):
-                try:
-                    grabber.stream_setup(snap_sink)
-                except TypeError:
-                    # Some IC4 builds require setup options; default setup often works with positional args.
-                    grabber.stream_setup(snap_sink, None)
-            else:
-                raise RuntimeError("IC4 Grabber.stream_setup is unavailable")
-        except Exception:
-            self._dispose_grabber(grabber)
-            raise
-
-        name = str(getattr(device, "model_name", "") or getattr(device, "display_name", "") or "IC4 Camera")
-
-        # Identifies the physical camera, so a calibration is not used with another one.
-        serial = str(getattr(device, "serial", "") or "")
-
-        with self._lock:
-            self._grabber = grabber
-            self._snap_sink = snap_sink
-            self._camera_name = name
-            self._camera_key = f"{name}:{serial}"
-            self._connected = True
-            self._last_error = ""
-
-    @staticmethod
-    def _dispose_grabber(grabber: Any) -> None:
-        try:
-            if hasattr(grabber, "stream_stop"):
-                grabber.stream_stop()
-        except Exception:
-            pass
-        try:
-            if hasattr(grabber, "device_close"):
-                grabber.device_close()
-        except Exception:
-            pass
-
-    def _close_camera(self) -> None:
-        with self._lock:
-            grabber = self._grabber
-            self._grabber = None
-            self._snap_sink = None
-            self._connected = False
-            self._latest_native_frame = None
-        if grabber is not None:
-            self._dispose_grabber(grabber)
-
-    def _snap_to_numpy(self, snap) -> np.ndarray | None:
-        # Probe common conversion methods across IC4 python releases.
-        for method in ["numpy_copy", "to_numpy", "as_numpy"]:
-            if hasattr(snap, method):
-                try:
-                    arr = getattr(snap, method)()
-                    if isinstance(arr, np.ndarray):
-                        return arr
-                except Exception:
-                    pass
-        return None
-
-    def _acquisition_loop(self) -> None:
-        while not self._stop_event.is_set():
+    def _run(self) -> None:
+        wait = 0.5
+        while not self._stop.is_set():
             if self._test_mode_image is not None:
-                time.sleep(0.1)
+                self._pause(0.5)
                 continue
-
-            if not self._connected:
-                try:
-                    self._open_camera()
-                except Exception as exc:
-                    with self._lock:
-                        self._last_error = str(exc)
-                        self._connected = False
-                    time.sleep(1.0)
-                    continue
-
+            settings = self._store.get()
             try:
-                with self._lock:
-                    sink = self._snap_sink
-                if sink is None:
-                    raise RuntimeError("Snap sink unavailable")
-
-                if hasattr(sink, "snap_single"):
-                    snap = sink.snap_single(250)
-                elif hasattr(sink, "snap"):
-                    snap = sink.snap(250)
-                else:
-                    raise RuntimeError("No snap method on IC4 sink")
-
-                frame = self._snap_to_numpy(snap)
-                if frame is None:
-                    raise RuntimeError("Failed to convert IC4 frame to numpy")
-
-                if frame.ndim == 2:
-                    frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-                elif frame.shape[2] == 4:
-                    frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-
-                with self._lock:
-                    self._latest_native_frame = frame.copy()
-                    self._last_error = ""
+                info = self._camera.open(settings.serial)
+                refused = self._camera.apply(settings.controls.get(info["serial"], {}))
+                if refused:
+                    log.warning("the camera refused the saved values of %s", ", ".join(refused))
+                self._capture_from(info, settings.serial)
+                wait = 0.5
             except Exception as exc:
+                code = getattr(exc, "code", "open_failed")
+                if code != self._error_code:  # it tries again every few seconds; once in the log is enough
+                    log.warning("camera: %s", exc)
                 with self._lock:
-                    self._last_error = str(exc)
-                self._close_camera()
-                time.sleep(0.5)
+                    self._error, self._error_code = str(exc), code
+            finally:
+                with self._lock:
+                    was_connected, self._info, self._latest = self._info is not None, None, None
+                self._refuse_work()
+                try:
+                    self._camera.close()
+                except Exception:
+                    log.exception("camera: close failed")
+            if self._error_code:
+                wait = 0.5 if was_connected else wait
+                self._pause(wait)
+                wait = min(wait * 2, 5.0)
+
+    def _capture_from(self, info: dict[str, str], serial: str) -> None:
+        while not self._stop.is_set() and self._test_mode_image is None and self._store.get().serial == serial:
+            started = time.monotonic()
+            while not self._work.empty():
+                action, answer = self._work.get()
+                try:
+                    answer.set_result(action(self._camera))
+                except Exception as exc:
+                    answer.set_exception(exc)
+            frame = self._camera.read()
+            if self._info is None:
+                log.info("camera %s %s connected", info["model"], info["serial"])
+            with self._lock:
+                self._info, self._latest = info, frame
+                self._error = self._error_code = ""
+            self._pause(1 / MAX_FPS - (time.monotonic() - started))
+
+    def _refuse_work(self) -> None:
+        while not self._work.empty():
+            self._work.get()[1].set_exception(CameraError("lost", "The camera is not connected"))
+
+    def _on_camera(self, action: Callable[[Any], Any]) -> Any:
+        with self._lock:
+            if self._info is None:
+                raise CameraError(self._error_code or "none_connected", self._error or "The camera is not connected")
+            answer: Future[Any] = Future()
+            self._work.put((action, answer))
+        self._wake.set()
+        try:
+            return answer.result(timeout=8)
+        except TimeoutError as exc:
+            raise CameraError("lost", "The camera does not answer") from exc
 
     def shutdown(self) -> None:
-        self._stop_event.set()
+        self._stop.set()
+        self._wake.set()
         if self._worker is not None:
-            self._worker.join(timeout=2.0)
-        self._close_camera()
+            self._worker.join(timeout=5)
 
-    def status(self) -> dict[str, Any]:
-        with self._lock:
-            mode = "test" if self._test_mode_image is not None else "camera"
-            return {
-                "camera_available": self._camera_available,
-                "camera_connected": self._connected,
-                "camera_name": self._camera_name,
-                "mode": mode,
-                "last_error": self._last_error,
-                "orientation_deg": getattr(self, "_orientation_deg", 90),
-            }
+    # -- which camera and how --
+    def cameras(self) -> dict[str, Any]:
+        """The connected cameras, for the choice in the settings."""
+        try:
+            devices = self._camera.devices()
+            problem = "" if devices else self._camera.problem()
+        except Exception as exc:
+            devices, problem = [], getattr(exc, "code", "open_failed")
+        return {"devices": devices, "chosen": self._store.get().serial, "problem": problem}
+
+    def choose(self, serial: str) -> None:
+        self._store.update(serial=serial.strip())
+        self._wake.set()
 
     def set_orientation(self, orientation_deg: int) -> None:
-        if orientation_deg not in {0, 90, 180, 270}:
+        if orientation_deg not in ORIENTATIONS:
             raise ValueError("Unsupported orientation")
+        settings = self._store.get()
+        turn = orientation_deg - settings.orientation_deg
+        self._store.update(orientation_deg=orientation_deg, crops={source: crop.turned(turn) for source, crop in settings.crops.items()})
+
+    def controls(self) -> dict[str, Any]:
+        found = self._on_camera(lambda camera: camera.controls())
         with self._lock:
-            self._orientation_deg = orientation_deg
+            serial = (self._info or {}).get("serial", "")
+        return {"serial": serial, "controls": found, "saved": serial in self._store.get().controls}
 
-    @staticmethod
-    def _rotate(frame: np.ndarray, orientation_deg: int) -> np.ndarray:
-        if orientation_deg == 90:
-            return cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
-        if orientation_deg == 180:
-            return cv2.rotate(frame, cv2.ROTATE_180)
-        if orientation_deg == 270:
-            return cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
-        return frame
+    def set_controls(self, values: dict[str, float | bool], save: bool) -> dict[str, Any]:
+        refused = self._on_camera(lambda camera: camera.apply(values))
+        answer = self.controls()
+        if save:
+            # What the camera really has now, so that a restart gives the same picture.
+            real = {item["name"]: item["value"] for item in answer["controls"]}
+            self._store.update(controls={**self._store.get().controls, answer["serial"]: real})
+            answer["saved"] = True
+        return {**answer, "refused": refused}
 
-    def set_test_image(self, image_path: Path) -> None:
-        img = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
-        if img is None:
+    # -- state --
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            test = self._test_mode_image is not None
+            info = self._info
+            name = f"TEST MODE: {self._test_name}" if test else info["model"] if info else ""
+            return {
+                "camera_connected": info is not None,
+                "camera_name": name,
+                "camera_serial": info["serial"] if info else "",
+                "mode": "test" if test else "camera",
+                "last_error": "" if test else self._error,
+                "error_code": "" if test else self._error_code,
+                "orientation_deg": self._store.get().orientation_deg,
+            }
+
+    def _key(self) -> str:
+        # Identifies the camera, so that a calibration is not used with another one.
+        return f"{self._info['model']}:{self._info['serial']}" if self._info else ""
+
+    def source_info(self) -> dict[str, Any]:
+        """Where pictures come from now; `size` is None until one has arrived."""
+        with self._lock:
+            test = self._test_mode_image is not None
+            image = self._test_mode_image if test else self._latest
+            return {
+                "source": "test" if test else "camera",
+                "camera_key": "" if test else self._key(),
+                "size": None if image is None else (image.shape[1], image.shape[0]),
+                "orientation_deg": self._store.get().orientation_deg,
+            }
+
+    # -- test image --
+    def set_test_image(self, image_path: Path, name: str = "") -> None:
+        image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+        if image is None:
             raise ValueError("Unable to read test image")
         with self._lock:
-            self._test_mode_image = img
-            self._camera_name = f"TEST MODE: {image_path.name}"
-        self._close_camera()
+            self._test_mode_image = image
+            self._test_name = name or image_path.name
+        self._wake.set()
 
     def clear_test_mode(self) -> None:
         with self._lock:
             self._test_mode_image = None
-        self._start_worker()
+        self._wake.set()
 
-    def source_info(self) -> dict[str, Any]:
-        """Where pictures currently come from; `size` is None until a frame has arrived."""
-        with self._lock:
-            test = self._test_mode_image is not None
-            image = self._test_mode_image if test else self._latest_native_frame
-            return {
-                "source": "test" if test else "camera",
-                "camera_key": "" if test else getattr(self, "_camera_key", ""),
-                "size": None if image is None else (image.shape[1], image.shape[0]),
-                "orientation_deg": getattr(self, "_orientation_deg", 90),
-            }
-
+    # -- pictures --
     def native_frame(self) -> NativeFrame:
         """The current frame before rotation, as calibration needs it."""
         with self._lock:
             test = self._test_mode_image is not None
-            image = self._test_mode_image if test else self._latest_native_frame
+            image = self._test_mode_image if test else self._latest
             if image is None:
                 raise RuntimeError("No camera frame available. Connect camera or load TEST MODE image.")
             return NativeFrame(
                 image=image.copy(),
                 source="test" if test else "camera",
-                camera_key="" if test else getattr(self, "_camera_key", ""),
-                camera_name=self._camera_name,
-                orientation_deg=getattr(self, "_orientation_deg", 90),
+                camera_key="" if test else self._key(),
+                camera_name=self.status()["camera_name"],
+                orientation_deg=self._store.get().orientation_deg,
             )
 
-    def _current_frame(self, raw: bool = False) -> tuple[np.ndarray, str, bool]:
-        """(picture in display orientation, mode, flattened). Preview and capture share this."""
+    def _whole_picture(self, raw: bool = False) -> tuple[np.ndarray, str, bool]:
+        """(picture in display orientation, mode, flattened), before the crop."""
         frame = self.native_frame()
-        flatten = getattr(self, "_flatten", None)
-        flat = None if raw or flatten is None else flatten(frame)
+        flat = None if raw or self._flatten is None else self._flatten(frame)
         if flat is not None:
             return flat, frame.source, True
-        return self._rotate(frame.image, frame.orientation_deg), frame.source, False
+        turn = _ROTATIONS.get(frame.orientation_deg)
+        return frame.image if turn is None else cv2.rotate(frame.image, turn), frame.source, False
 
-    def get_live_preview_frame(self, max_width: int = 1280, raw: bool = False) -> np.ndarray:
-        frame, _mode, _flattened = self._current_frame(raw=raw)
+    def _fits(self, crop: Crop, image: np.ndarray, flattened: bool) -> bool:
+        return crop.picture == (image.shape[1], image.shape[0]) and crop.plate == (self._plate_id() if flattened else "")
+
+    def _current_frame(self, raw: bool = False, whole: bool = False) -> tuple[np.ndarray, str, bool]:
+        """What is worked with. Preview and capture share this."""
+        image, source, flattened = self._whole_picture(raw)
+        crop = self._store.get().crops.get(source)
+        if raw or whole or crop is None or not crop.enabled or not self._fits(crop, image, flattened):
+            return image, source, flattened
+        return image[crop.y:crop.y + crop.height, crop.x:crop.x + crop.width].copy(), source, flattened
+
+    # -- crop --
+    def crop(self) -> dict[str, Any]:
+        """The chosen part and whether it is in use: none, off, on, or problem when it belongs to another picture."""
+        try:
+            image, source, flattened = self._whole_picture()
+        except RuntimeError:
+            return {"state": "none", "picture": None, "crop": None}
+        crop = self._store.get().crops.get(source)
+        fits = crop is not None and self._fits(crop, image, flattened)
+        return {
+            "state": "none" if crop is None else "off" if not crop.enabled else "on" if fits else "problem",
+            "picture": [image.shape[1], image.shape[0]],
+            "crop": {"x": crop.x, "y": crop.y, "width": crop.width, "height": crop.height} if crop and fits else None,
+        }
+
+    def set_crop(self, x: int, y: int, width: int, height: int, enabled: bool) -> dict[str, Any]:
+        image, source, flattened = self._whole_picture()
+        crop = Crop(x, y, width, height, (image.shape[1], image.shape[0]), self._plate_id() if flattened else "", enabled)
+        if not crop.usable:
+            raise ValueError("The crop does not fit the picture")
+        self._store.update(crops={**self._store.get().crops, source: crop})
+        return self.crop()
+
+    def get_live_preview_frame(self, max_width: int = 1280, raw: bool = False, whole: bool = False) -> np.ndarray:
+        frame, _mode, _flattened = self._current_frame(raw=raw, whole=whole)
         h, w = frame.shape[:2]
         if w <= max_width:
             return frame
         scale = max_width / float(w)
-        resized = cv2.resize(frame, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
-        return resized
-
-    def get_live_frame(self, max_width: int = 1280) -> np.ndarray:
-        return self.get_live_preview_frame(max_width=max_width)
+        return cv2.resize(frame, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
 
     def capture(self) -> CaptureFrame:
         frame, mode, flattened = self._current_frame()

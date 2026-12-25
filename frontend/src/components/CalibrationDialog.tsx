@@ -11,7 +11,11 @@ import {
 } from "../api";
 import { calibrationMessage, flatteningProblem } from "../calibrationText";
 import { useModalDialog } from "../hooks/useModalDialog";
+import { cameraProblem } from "../cameraText";
 import { translate, type Language, type TranslationKey } from "../i18n";
+import type { CameraStatus } from "../types/models";
+import { CameraSection } from "./CameraSection";
+import { CropSection } from "./CropSection";
 
 type Props = {
   language: Language;
@@ -45,7 +49,9 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
   const aliveRef = useRef(true);
   const wantedMarginRef = useRef(0);
   const marginBusyRef = useRef(false);
-  const { dialogRef, onKeyDown } = useModalDialog(onClose, busy && !auto);
+  const [camera, setCamera] = useState<CameraStatus | null>(null);
+  const restoreCameraRef = useRef<(() => Promise<void>) | null>(null);
+  const { dialogRef, onKeyDown } = useModalDialog(() => void close(), busy && !auto);
   const t = (key: TranslationKey) => translate(language, key);
 
   useEffect(() => {
@@ -63,6 +69,22 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
       window.clearInterval(timer);
     };
   }, []);
+
+  async function close() {
+    const restore = restoreCameraRef.current;
+    if (restore) {
+      if (!window.confirm(t("camDiscard"))) return;
+      await restore();
+    }
+    onClose();
+  }
+
+  // Another camera or rotation: coverage, preview and what is in use change with it.
+  function cameraChanged() {
+    setPoints([]);
+    setPreview(null);
+    void getCalibration().then((loaded) => { if (aliveRef.current) setStatus(loaded); }).catch(() => undefined);
+  }
 
   async function run(step: "lens" | "plate", path: string, body?: object): Promise<CalibrationAnswer | null> {
     try {
@@ -173,14 +195,14 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
     return record.source === "test" ? `${text} · ${t("calFromTestImage")}` : text;
   }
 
-  const editable = Boolean(status?.editable);
   const session = status?.session;
   const solved = session?.solved ?? null;
   const lens = status?.lens ?? null;
   const plate = status?.plate ?? null;
   const plateProblem = status?.flattening.state === "problem" ? flatteningProblem(language, status.flattening.code) : "";
   const plateNeeded = Boolean(lens) && (!plate || status?.flattening.code === "lens_changed");
-  const showCoverage = Boolean(session && editable && (session.views > 0 || !lens));
+  // Not before the board is used: the tint would hide the colours that are adjusted above.
+  const showCoverage = Boolean(session && (auto || session.views > 0));
   const [minMargin, maxMargin] = status?.margin_range ?? [0, 0];
   const previewCurrent = margin.trim() !== "" && Number(margin) === previewMargin;
 
@@ -199,14 +221,13 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
         {!status && !loadError ? <p role="status">{t("loading")}</p> : null}
         {status ? (
           <>
-            {!editable ? <p className="settings-notice" role="note">{t("settingsMainPcOnly")}</p> : null}
             {status.load_error ? <p className="settings-notice warn" role="alert">{t("calFileUnreadable")}</p> : null}
-            {editable && status.source === "test" ? <p className="settings-notice warn" role="note">{t("calTestSource")}</p> : null}
-            {editable && hasSamples ? <p className="settings-notice warn" role="note">{t("calHasSamples")}</p> : null}
+            {status.source === "test" ? <p className="settings-notice warn" role="note">{t("calTestSource")}</p> : null}
+            {hasSamples ? <p className="settings-notice warn" role="note">{t("calHasSamples")}</p> : null}
 
             <div className="cal-columns">
               <div className="cal-preview">
-                <div className="cal-frame">
+                <div className={frameSize ? "cal-frame" : "cal-frame empty"}>
                   <img src={frameSrc} alt={t("calPreview")} onLoad={(event) => setFrameSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} onError={() => setFrameSize(null)} />
                   {frameSize ? (
                     <svg viewBox={`0 0 ${frameSize.width} ${frameSize.height}`} aria-hidden="true">
@@ -218,12 +239,14 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
                       {preview ? <polygon className="cal-outline" points={preview.outline.map(([x, y]) => `${x * frameSize.width},${y * frameSize.height}`).join(" ")} /> : null}
                       {points.map(([x, y], index) => <circle key={index} className="cal-point" cx={x * frameSize.width} cy={y * frameSize.height} r={Math.max(frameSize.width, frameSize.height) / 260} />)}
                     </svg>
-                  ) : <p className="cal-no-frame">{t("calNoFrame")}</p>}
+                  ) : <p className="cal-no-frame">{(camera?.mode === "camera" && cameraProblem(language, camera.error_code)) || t("calNoFrame")}</p>}
                 </div>
                 <p className="hint">{t(showCoverage ? "calCoverageHint" : "calPreviewHint")}</p>
               </div>
 
               <div className="cal-steps">
+                <CameraSection language={language} onChanged={cameraChanged} onStatus={setCamera} onUnsaved={(restore) => { restoreCameraRef.current = restore; }} />
+
                 <section className="cal-step" aria-labelledby="cal-board">
                   <h3 id="cal-board"><span className="cal-number">1</span>{t("calBoardStep")}</h3>
                   <p>{t("calBoardWhat")}</p>
@@ -247,7 +270,7 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
                     <li>{t("calLensHow4")}</li>
                   </ol>
                   {lens ? <p className="hint">{t("calSavedLens")}: {made(lens)} · {t("calRms")} {lens.rms_px?.toFixed(2)} px · {lens.n_views} {t("calViews")}</p> : null}
-                  {editable && session ? (
+                  {session ? (
                     <>
                       <p className="cal-count"><strong>{session.views}</strong> / {session.min_views} {t("calViewsOrMore")}</p>
                       <div className="settings-inline">
@@ -277,7 +300,7 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
                   <h3 id="cal-plate"><span className="cal-number">3</span>{t("calPlateStep")}
                     <span className={plate && !plateProblem ? "status-chip ok" : plateProblem ? "status-chip bad" : "status-chip"}>{t(plateProblem ? "calRedo" : plate ? "calDone" : "calNotDone")}</span></h3>
                   {!lens ? <p className="hint">{t("calPlateLocked")}</p> : null}
-                  {justSaved === "lens" || (plateNeeded && editable && !session?.views) ? <p className="settings-notice cal-ask" role="status">{t("calPlateAsk")}</p> : null}
+                  {justSaved === "lens" || (plateNeeded && !session?.views) ? <p className="settings-notice cal-ask" role="status">{t("calPlateAsk")}</p> : null}
                   <p>{t("calPlateWhy")}</p>
                   <ol>
                     <li>{t("calPlateHow1")}</li>
@@ -286,7 +309,7 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
                   </ol>
                   {plate ? <p className="hint">{t("calSavedPlate")}: {made(plate)}</p> : null}
                   {plateProblem ? <p className="error-text">{plateProblem}</p> : null}
-                  {editable && lens ? (
+                  {lens ? (
                     <>
                       <div className="settings-inline">
                         <button type="button" className={preview ? undefined : "primary-action"} disabled={busy || auto} onClick={() => void detectPlate()}>{t("calDetectPlate")}</button>
@@ -318,6 +341,8 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
                   ) : null}
                 </section>
 
+                <CropSection language={language} revision={`${camera?.camera_serial}/${camera?.mode}/${camera?.orientation_deg}/${status.flattening.state}/${plate?.id}`} />
+
                 <section className="cal-step" aria-labelledby="cal-again">
                   <h3 id="cal-again">{t("calAgain")}</h3>
                   <ul>
@@ -330,7 +355,7 @@ export function CalibrationDialog({ language, hasSamples, onClose }: Props) {
           </>
         ) : null}
         <div className="dialog-actions">
-          <button type="button" onClick={onClose} disabled={busy}>{t("close")}</button>
+          <button type="button" onClick={() => void close()} disabled={busy}>{t("close")}</button>
         </div>
       </div>
     </div>

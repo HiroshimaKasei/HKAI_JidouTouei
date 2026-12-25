@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import asdict, replace
-import ipaddress
+from functools import lru_cache
 from pathlib import Path
-import socket
+import subprocess
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 import torch
 
 from app import config
 from app import state as app_state
+from app.desktop import startup_status
 from app.routers._operator_guard import require_operator_lock
 from app.services.drawing_service import browse_folders
 from app.services.google_account import GoogleError
@@ -31,31 +32,10 @@ class SettingsUpdate(BaseModel):
     sam_model: str | None = None
     sam_device: str | None = None
     auto_outline: bool | None = None
+    auto_update: bool | None = None
     drawing_source: str | None = None
     google_drawings_folder: str | None = None
     google_export_folder: str | None = None
-
-
-def is_main_pc(request: Request) -> bool:
-    """True only for a browser running on the main PC itself (loopback).
-
-    This is a location check, not user authentication: anyone sitting at the
-    main PC can change settings. It only works while the server is reached
-    directly; behind a reverse proxy every request would look local.
-    """
-    host = request.client.host if request.client else ""
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-        address = address.ipv4_mapped
-    return address.is_loopback
-
-
-def require_main_pc(request: Request) -> None:
-    if not is_main_pc(request):
-        raise HTTPException(status_code=403, detail="Settings can only be changed on the main PC")
 
 
 def _folder_state(value: str, *, must_be_writable: bool = False) -> dict[str, Any]:
@@ -94,32 +74,22 @@ def _check_google_folders(candidate: AppSettings, current: AppSettings) -> tuple
     return candidate, errors
 
 
-def _lan_addresses() -> list[str]:
-    addresses: set[str] = set()
+@lru_cache
+def program_version() -> str:
+    """Commit and date of the running program; empty when this folder is not a git clone."""
     try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, family=socket.AF_INET, type=socket.SOCK_STREAM):
-            address = info[4][0]
-            if address and not address.startswith("127."):
-                addresses.add(address)
-    except OSError:
-        pass
-    return sorted(addresses)
+        answer = subprocess.run(["git", "-C", str(config.ROOT_DIR), "log", "-1", "--format=%h (%cs)"], capture_output=True,
+                                text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return answer.stdout.strip() if answer.returncode == 0 else ""
 
 
-def _describe(request: Request) -> dict[str, Any]:
+def _describe() -> dict[str, Any]:
     settings = settings_service.get()
-    local = is_main_pc(request)
-    values = asdict(settings)
-    if not local:
-        # Folder locations, network ranges and server paths stay on the main PC.
-        values["drawings_dir"] = ""
-        values["export_dir"] = ""
-        for name in ("google_drawings_folder", "google_drawings_path", "google_export_folder", "google_export_path"):
-            values[name] = ""
     sam_status = sam_service.gpu_status()
-    payload: dict[str, Any] = {
-        "editable": local,
-        "settings": values,
+    return {
+        "settings": asdict(settings),
         "folders": {
             "drawings": _folder_state(settings.drawings_dir),
             "export": _folder_state(settings.export_dir, must_be_writable=True),
@@ -132,34 +102,26 @@ def _describe(request: Request) -> dict[str, Any]:
             "active_device": sam_status.get("active_device", "cpu"),
             "error": sam_status.get("error", ""),
         },
-        "network": None,
-        "storage": None,
-        "load_error": settings_service.load_error if local else "",
-    }
-    if local:
-        payload["network"] = {
-            "port": request.url.port or config.LAN_DEFAULT_PORT,
-            "lan_addresses": _lan_addresses(),
-            "trusted_cidrs": list(config.TRUSTED_LAN_CIDRS),
-            "operator_lock_seconds": config.OPERATOR_LOCK_TTL_SECONDS,
-        }
-        payload["storage"] = {
+        "storage": {
             "projects_dir": str(config.PROJECTS_DIR),
             "models_dir": str(config.MODELS_DIR),
-        }
-    return payload
+        },
+        "program": {
+            "version": program_version(),
+            "update": ((startup_status.read() or {}).get("steps") or {}).get("update"),
+        },
+        "load_error": settings_service.load_error,
+    }
 
 
 @router.get("")
-def read_settings(request: Request) -> dict[str, Any]:
-    return _describe(request)
+def read_settings() -> dict[str, Any]:
+    return _describe()
 
 
 @router.post("")
 def update_settings(
     update: SettingsUpdate,
-    request: Request,
-    _local: None = Depends(require_main_pc),
     _token: str = Depends(require_operator_lock),
 ) -> dict[str, Any]:
     current = settings_service.get()
@@ -192,14 +154,14 @@ def update_settings(
     if (saved.google_export_folder, saved.export_result_pdf, saved.export_archive) != (
             current.google_export_folder, current.export_result_pdf, current.export_archive):
         app_state.google.uploads.kick(failed_too=True)
-    payload = _describe(request)
+    payload = _describe()
     payload["sam_changed"] = sam_changed
     return payload
 
 
 @router.get("/folders")
-def list_folders(path: str = Query(""), _local: None = Depends(require_main_pc)) -> dict[str, Any]:
-    """Folder chooser for the settings page. Main PC only: it lists server folders."""
+def list_folders(path: str = Query("")) -> dict[str, Any]:
+    """Folder chooser for the settings page."""
     try:
         return browse_folders(str(Path(path)) if path else "")
     except FileNotFoundError as exc:

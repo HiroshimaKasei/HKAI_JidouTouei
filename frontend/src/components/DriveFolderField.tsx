@@ -83,7 +83,6 @@ type FieldProps = {
   language: Language;
   label: TranslationKey;
   help: TranslationKey;
-  editable: boolean;
   connected: boolean;
   folderId: string;
   path: string;
@@ -95,24 +94,24 @@ type FieldProps = {
   onChange: (id: string, path: string) => void;
 };
 
-export function DriveFolderField({ language, label, help, editable, connected, folderId, path, state, changed, error, mustBeWritable = false, onChange }: FieldProps) {
+export function DriveFolderField({ language, label, help, connected, folderId, path, state, changed, error, mustBeWritable = false, onChange }: FieldProps) {
   const [choosing, setChoosing] = useState(false);
   const t = (key: TranslationKey) => translate(language, key);
   // Without a sign-in the folder cannot be used, whatever was saved.
   const problem = !changed && state.configured && !state.ok && !connected ? googleMessage(language, state.code.replace(/^google_/, "")) : "";
-  const configured = editable ? Boolean(folderId) : state.configured;
+  const configured = Boolean(folderId);
   return (
     <div className="settings-field" role="group" aria-label={t(label)}>
       <span className="settings-label">{t(label)}</span>
       <div className="settings-inline">
-        {editable && folderId ? <span className="path-text">{path || folderId}</span> : null}
+        {folderId ? <span className="path-text">{path || folderId}</span> : null}
         {!configured ? <span className="status-chip">{t("folderNotSet")}</span> : null}
         {configured && !changed && (connected || state.ok) ? <span className="status-chip ok">{t("folderOk")}</span> : null}
-        {editable ? <button type="button" aria-expanded={choosing} disabled={!connected} onClick={() => setChoosing(!choosing)}>{t("driveChoose")}</button> : <span className="hint inline">{t("hiddenOnLan")}</span>}
-        {editable && folderId ? <button type="button" onClick={() => { onChange("", ""); setChoosing(false); }}>{t("driveClear")}</button> : null}
+        <button type="button" aria-expanded={choosing} disabled={!connected} onClick={() => setChoosing(!choosing)}>{t("driveChoose")}</button>
+        {folderId ? <button type="button" onClick={() => { onChange("", ""); setChoosing(false); }}>{t("driveClear")}</button> : null}
       </div>
       {error ? <p className="error-text" role="alert">{error}</p> : problem ? <p className="error-text">{problem}</p> : null}
-      {editable && !connected && !folderId ? <p className="hint">{t("driveSignInFirst")}</p> : null}
+      {!connected && !folderId ? <p className="hint">{t("driveSignInFirst")}</p> : null}
       <p className="hint">{t(help)}</p>
       {choosing && connected ? (
         <DriveFolderChooser language={language} start={folderId} mustBeWritable={mustBeWritable} onCancel={() => setChoosing(false)}

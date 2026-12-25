@@ -20,16 +20,18 @@ vi.mock("./components/CameraPanel", () => ({
     onAddPoint,
     onOpenImage,
     onReturnToLive,
+    cameraStatus,
     headerAction,
     children,
   }: {
+    cameraStatus: { error_code?: string } | null;
     onAddPoint: (p: PromptPoint) => void;
     onOpenImage: (file: File) => Promise<void>;
     onReturnToLive: () => Promise<void>;
     headerAction: React.ReactNode;
     children: React.ReactNode;
   }) => (
-    <div>
+    <div data-testid="camera-panel" data-problem={cameraStatus?.error_code}>
       {headerAction}
       <button onClick={() => onAddPoint({ x: 10, y: 10, label: 1 })}>Add Positive</button>
       <button onClick={() => onAddPoint({ x: 3, y: 3, label: 0 })}>Add Negative</button>
@@ -54,12 +56,17 @@ const apiMock = vi.hoisted(() => {
     getGoogleStatus: vi.fn(),
     getUploads: vi.fn(),
     retryUploads: vi.fn(),
-    ensureOperatorSession: vi.fn().mockResolvedValue(undefined),
-    releaseOperatorSession: vi.fn().mockResolvedValue(undefined),
+    getCameras: vi.fn().mockResolvedValue({ devices: [], chosen: "", problem: "" }),
+    getCameraControls: vi.fn(),
+    setCameraControls: vi.fn(),
+    setCameraOrientation: vi.fn(),
+    chooseCamera: vi.fn(),
+    getCrop: vi.fn().mockResolvedValue({ state: "none", picture: null, crop: null }),
+    setCrop: vi.fn(),
     getHealth: vi.fn().mockResolvedValue({ gpu: { device_name: "GPU", capability: "8.9", model_loaded: true } }),
-    getCameraStatus: vi.fn().mockResolvedValue({ camera_available: false, camera_name: "TEST", mode: "test" }),
-    uploadTestImage: vi.fn().mockResolvedValue({ camera_available: false, camera_connected: false, camera_name: "TEST MODE: fixture.png", mode: "test", last_error: "" }),
-    clearTestImage: vi.fn().mockResolvedValue({ camera_available: true, camera_connected: false, camera_name: "IC4 available", mode: "camera", last_error: "" }),
+    getCameraStatus: vi.fn().mockResolvedValue({ camera_name: "TEST", mode: "test" }),
+    uploadTestImage: vi.fn().mockResolvedValue({ camera_connected: false, camera_name: "TEST MODE: fixture.png", mode: "test", last_error: "" }),
+    clearTestImage: vi.fn().mockResolvedValue({ camera_connected: false, camera_name: "IC4 available", mode: "camera", last_error: "" }),
     capture: vi.fn().mockImplementation(async () => captureCalls.shift() ?? { capture_id: "cap-x", width: 8, height: 8, mode: "test", capture_png_hex: "89504e47" }),
     prepareEmbedding: vi.fn().mockResolvedValue({ ok: true, prepare_ms: 12 }),
     predictMask: vi.fn().mockResolvedValue({ request_id: 1, scores: [0.95], best_index: 0, masks: ["ff"] }),
@@ -112,14 +119,13 @@ const apiMock = vi.hoisted(() => {
   };
 });
 
-function settingsInfo(overrides: { editable?: boolean; drawingsConfigured?: boolean; selection?: "both" | "folder" | "upload"; autoOutline?: boolean; drive?: boolean } = {}) {
+function settingsInfo(overrides: { drawingsConfigured?: boolean; selection?: "both" | "folder" | "upload"; autoOutline?: boolean; drive?: boolean } = {}) {
   const configured = overrides.drawingsConfigured ?? false;
   return {
-    editable: overrides.editable ?? true,
     settings: {
       drawings_dir: configured ? "D:\\drawings" : "", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: overrides.selection ?? "both", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: overrides.autoOutline ?? false, drawing_source: overrides.drive ? "google" : "local",
+      auto_outline: overrides.autoOutline ?? false, auto_update: true, drawing_source: overrides.drive ? "google" : "local",
       google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
     folders: {
@@ -134,14 +140,14 @@ function settingsInfo(overrides: { editable?: boolean; drawingsConfigured?: bool
       ],
       cuda_available: false, active_device: "cpu", error: "",
     },
-    network: { port: 8000, lan_addresses: ["192.168.10.5"], trusted_cidrs: ["192.168.0.0/16"], operator_lock_seconds: 300 },
     storage: { projects_dir: "C:\\app\\data\\projects", models_dir: "C:\\app\\models" },
+    program: { version: "ebb73fa (2026-12-25)", update: null },
     load_error: "",
   };
 }
 apiMock.getSettings.mockResolvedValue(settingsInfo());
 apiMock.getCalibration.mockResolvedValue({
-  editable: true, source: "camera", board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
+  source: "camera", board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
   lens: null, plate: null, session: { views: 0, min_views: 8, coverage: [[0]], solved: null },
   flattening: { state: "none", code: "lens_missing" }, margin_range: [-6, 12], load_error: false,
 });
@@ -170,7 +176,7 @@ describe("App reliability regression", () => {
     vi.clearAllMocks();
     vi.spyOn(window, "confirm").mockReturnValue(true);
     apiMock.getHealth.mockResolvedValue({ gpu: { device_name: "GPU", capability: "8.9", model_loaded: true } });
-    apiMock.getCameraStatus.mockResolvedValue({ camera_available: false, camera_name: "TEST", mode: "test" });
+    apiMock.getCameraStatus.mockResolvedValue({ camera_name: "TEST", mode: "test" });
     const captureCalls = [
       { capture_id: "cap-1", width: 8, height: 8, mode: "test", capture_png_hex: "89504e47" },
       { capture_id: "cap-2", width: 8, height: 8, mode: "test", capture_png_hex: "89504e47" },
@@ -181,7 +187,34 @@ describe("App reliability regression", () => {
     apiMock.listProjects.mockResolvedValue(["loaded-project"]);
     apiMock.saveProject.mockResolvedValue({});
     apiMock.getUploads.mockResolvedValue({ enabled: false, counts: { waiting: 0, uploading: 0, blocked: 0, failed: 0 }, items: [] });
-    apiMock.getGoogleStatus.mockResolvedValue({ editable: true, state: "no_client", email: "", connected_at: "", client_id: "", signing_in: false, error: "" });
+    apiMock.getGoogleStatus.mockResolvedValue({ state: "no_client", email: "", connected_at: "", client_id: "", signing_in: false, error: "" });
+  });
+
+  it("lets the program window ask before unsaved work is lost", async () => {
+    const ask_before_closing = vi.fn().mockResolvedValue(undefined);
+    render(<App />);
+    // The window's functions arrive after the page.
+    window.pywebview = { api: { ask_before_closing } };
+    try {
+      window.dispatchEvent(new Event("pywebviewready"));
+      expect(ask_before_closing).toHaveBeenLastCalledWith("");
+      await createSample();
+      await waitFor(() => expect(ask_before_closing).toHaveBeenLastCalledWith("This inspection has not been saved. Close without saving?"));
+    } finally {
+      delete window.pywebview;
+    }
+  });
+
+  it("notices when the camera is unplugged", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<App />);
+      apiMock.getCameraStatus.mockResolvedValue({ camera_connected: false, camera_name: "", mode: "camera", last_error: "x", error_code: "none_connected" });
+      await act(() => vi.advanceTimersByTimeAsync(3100));
+      expect(screen.getByTestId("camera-panel")).toHaveAttribute("data-problem", "none_connected");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("opens a new PDF as a clean inspection and new project id", async () => {
@@ -574,11 +607,11 @@ describe("settings and drawing folder", () => {
   it("refreshes the camera state after calibration without touching accepted samples", async () => {
     render(<App />);
     await createSample();
-    apiMock.getCameraStatus.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open camera calibration" }));
-    const page = await screen.findByRole("dialog", { name: "Camera calibration" });
+    fireEvent.click(await screen.findByRole("button", { name: "Open camera and calibration" }));
+    const page = await screen.findByRole("dialog", { name: "Camera and calibration" });
     expect(await screen.findByText(/already has accepted contours/)).toBeInTheDocument();
+    apiMock.getCameraStatus.mockClear();
     fireEvent.keyDown(page, { key: "Escape" });
     await waitFor(() => expect(apiMock.getCameraStatus).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("button", { name: /Sample 001/, pressed: true })).toBeInTheDocument();
@@ -646,7 +679,7 @@ describe("settings and drawing folder", () => {
     });
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Saved on the main PC, but copying to the copy-to folder failed: p.pdf, p.hkai");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Saved on this PC, but copying to the copy-to folder failed: p.pdf, p.hkai");
     expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
     expect(screen.getByText(/^Project saved: project_\d+_\w+$/)).toBeInTheDocument();
   });

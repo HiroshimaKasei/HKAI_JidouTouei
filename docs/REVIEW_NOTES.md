@@ -27,9 +27,13 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 - Backend: `/api/project/import`, `/result.pdf`, `/{id}.hkai` exist. `.hkai` archive creation/import and SHA checksums implemented.
 - Local project IDs can be searched in the picker; `.hkai` import and downloads are exposed. A local save does not itself guarantee a PDF exists.
 
-## P1: No user authentication
+## Desktop program, update and removal of LAN access (December 2026)
 
-- The backend CIDR gate and browser operator lease are not authentication. With Google Drive connected, everybody on the allowed network can list and open the drawings in the chosen folder and the projects in the results folder through this app. Plan a security review before widening the network ranges.
+- The server listens on 127.0.0.1 and refuses other clients and other host names. There is still no login: everybody who uses the Windows account can use the program and the connected Google Drive folders.
+- The factory PC could not save the Desktop icon: `WScript.Shell` turned "AI自動投影.lnk" into "AI????.lnk" on a Windows that is not set to Japanese. Reproduced here with a name outside this PC's code page, fixed with `IShellLinkW`, covered by a test.
+- Automatic update means that whatever is on `main` reaches the PCs at their next start. Test before pushing to `main`; consider a release branch once several PCs depend on it. The repository is readable without signing in.
+- Run for real on the development PC with a throwaway clone and a throwaway git remote (path with a space): first setup of a folder without `.git`, start from the icon, an update with new packages and screens (27 s), a second double-click, closing with unsaved work (No, then Yes), closing during the start, an occupied port.
+- Not run: WinGet installation of missing programs, a PC without internet during setup, and the factory PC itself.
 
 ## Google Drive (added)
 
@@ -50,18 +54,19 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 
 ## Settings, drawing folder and SAM model selection (added)
 
-- Settings are stored in `data/settings.json` and can be changed only from a browser on the main PC that holds the operator lock. This is a loopback check, not authentication: anyone at the main PC can change them, and a reverse proxy on the main PC would make every client look local.
+- Settings are stored in `data/settings.json` and can be changed by anyone at the PC. A reverse proxy on the PC would make other clients look local; do not run one.
 - The drawing and copy-to folders on this PC also work with Google Drive for desktop, independently of the Google sign-in. The copy-to step overwrites `<project_id>.pdf` / `<project_id>.hkai` on each save and cannot detect a sync conflict or an offline Drive that still exposes its folder.
 - Drawing search walks the folder on every query (capped at 20,000 PDFs, 200 results). A very large or slow Drive folder may need an index later.
 - SAM 2.1 Tiny ran for real on the development PC (native Windows, CPU, `sam2` commit `2b90b9f`): on a synthetic 2048×3072 image an embedding took about 1.1 s against about 4.5 s for SAM ViT-B, prediction about 70 ms, with matching masks on simple dark-on-light shapes. That is a speed and wiring check, not evidence about real camera shadows. Small, Base+ and Large, CUDA, and the factory PC are unverified. The adapter relies on private `SAM2ImagePredictor` attributes (`_features`, `_orig_hw`) to cache embeddings per capture, so re-run the real-model test after upgrading `sam2`. Meta documents SAM 2 for GPU/WSL; native Windows CPU worked here but is not a supported configuration upstream.
-- Network values (port, allowed IP ranges, lock timeout) are shown read-only; they still come from environment variables.
 - The operator guide describes Settings, Choose Drawing, camera calibration, Google Drive and the automatic outline; its wording has not been reviewed by an operator.
 
 ## P2: Camera input and hardware checks
 
 - `frontend/src/components/CameraPanel.tsx:onUploadTestMode` now retains the input element before awaiting so its value can be reset after upload.
-- `backend/app/services/camera_service.py` rotates 90° by default and handles live/test source switching; test IC4 acquisition/reconnect race on the real DFK 33UX178 with rapid switching. Windows setup now installs the IC4 Python binding; verify the native driver separately.
-- Camera orientation is in-memory and not currently a persisted operator setting. Avoid double rotation when reopening saved images.
+- Camera settings and driver were rewritten after HKAI_AIKENSA. With a real DFK 33UX178 (firmware 2767/1395): opening, reading and changing all 15 values, automatic exposure, rotation and restoring were checked at 1024×768.
+- **Full-size pictures were not possible on that PC:** every frame ended in a transmission error, also at 1 fps, while 640×480 arrived without errors. HKAI_AIKENSA had logged time-outs with the same camera for days. The likely cause is the USB cable, port or hub. The program now names this case. Check live view and a capture at 3072×2048 on the factory PC first.
+- Matching two cameras to each other (white area, brightness), as HKAI_AIKENSA offers, is left out: this program uses one camera.
+- After a rotation, plate or crop change, captures differ in position and size. The page warns when the open inspection has contours, but nothing blocks mixing them.
 
 ## P2: UI and documentation polish
 
@@ -80,7 +85,7 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 6. Source PDF preserved; result PDF generated with correct colored vector strokes/line widths; errors surfaced.
 7. `.hkai` save → import → load → re-edit → save; corrupt archive rejected; no path escapes.
 8. Japanese default + live language switching and readable labels.
-9. One operator only, LAN allowed clients only, no public exposure.
+9. Answers this PC only; no other bind address.
 10. Windows launcher, camera driver and SAM checkpoint verified on the actual deployment PC.
 
 ## Camera calibration and plate reference (added)

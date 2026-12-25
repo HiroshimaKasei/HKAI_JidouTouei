@@ -1,45 +1,29 @@
 from __future__ import annotations
 
-import ipaddress
-
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.config import FRONTEND_DIST_DIR, TRUSTED_LAN_CIDRS
-from app.routers import calibration, camera, drawings, google, health, project, sam, session, settings
+from app.config import FRONTEND_DIST_DIR
+from app.routers import calibration, camera, drawings, google, health, project, sam, session, settings, system
 from app import state as app_state
 from app.state import camera_service
 
 app = FastAPI(title="AI自動投影 API", version="0.2.0")
 
-_trusted_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-for _cidr in TRUSTED_LAN_CIDRS:
-    try:
-        _trusted_networks.append(ipaddress.ip_network(_cidr, strict=False))
-    except ValueError:
-        continue
-
-
-def _client_allowed(client_ip: str) -> bool:
-    if client_ip == "testclient":
-        return True
-    try:
-        ip = ipaddress.ip_address(client_ip)
-        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-            ip = ip.ipv4_mapped
-    except ValueError:
-        return False
-    return any(ip in net for net in _trusted_networks)
+# This PC only. The server listens on the loopback address; checking the name that was asked for as well stops a
+# web page that points its own name at this PC.
+LOCAL_NAMES = {"127.0.0.1", "localhost", "::1"}
 
 
 @app.middleware("http")
-async def enforce_trusted_lan(request: Request, call_next):
-    client_ip = request.client.host if request.client else ""
-    if not _client_allowed(client_ip):
-        return JSONResponse(status_code=403, content={"detail": "Access denied: outside trusted LAN"})
+async def only_this_pc(request: Request, call_next):
+    client = request.client.host if request.client else ""
+    if client not in LOCAL_NAMES or request.url.hostname not in LOCAL_NAMES:
+        return JSONResponse(status_code=403, content={"detail": "This program can only be used on its own PC"})
     return await call_next(request)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -57,6 +41,7 @@ app.include_router(settings.router)
 app.include_router(calibration.router)
 app.include_router(drawings.router)
 app.include_router(google.router)
+app.include_router(system.router)
 
 
 if FRONTEND_DIST_DIR.exists():
@@ -100,7 +85,7 @@ def spa_fallback(full_path: str) -> FileResponse:
 
 @app.on_event("startup")
 def on_startup() -> None:
-    # Uploads that were still waiting when the server stopped.
+    # Uploads that were still waiting when the program was closed.
     app_state.google.uploads.start()
 
 

@@ -394,6 +394,11 @@ class CalibrationService:
                 self._plate, source, camera_key, size)
             return {"state": "problem" if code else "on", "code": code}
 
+    def plate_id(self) -> str:
+        """Names the plate reference in use, so that a crop chosen with another one is not applied."""
+        with self._lock:
+            return str(self._plate["id"]) if self._plate else ""
+
     def flatten(self, frame: NativeFrame) -> np.ndarray | None:
         """Flattened, cropped and oriented picture, or None when the raw picture must be used."""
         with self._lock:

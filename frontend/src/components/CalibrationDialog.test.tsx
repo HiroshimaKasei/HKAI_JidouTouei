@@ -1,10 +1,18 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { calibrationAction, getCalibration, type CalibrationAnswer, type CalibrationStatus } from "../api";
+import { calibrationAction, getCalibration, getCameraControls, getCameraStatus, setCameraControls, type CalibrationAnswer, type CalibrationStatus } from "../api";
 import { CalibrationDialog } from "./CalibrationDialog";
 
 vi.mock("../api", () => ({
+  getCameraStatus: vi.fn().mockResolvedValue({ camera_connected: false, camera_name: "", mode: "camera", last_error: "", error_code: "none_connected", orientation_deg: 90 }),
+  getCameras: vi.fn().mockResolvedValue({ devices: [], chosen: "", problem: "" }),
+  getCameraControls: vi.fn(),
+  setCameraControls: vi.fn(),
+  setCameraOrientation: vi.fn(),
+  chooseCamera: vi.fn(),
+  getCrop: vi.fn().mockResolvedValue({ state: "none", picture: null, crop: null }),
+  setCrop: vi.fn(),
   getCalibration: vi.fn(),
   calibrationAction: vi.fn(),
   boardPdfUrl: () => "/api/calibration/board.pdf",
@@ -16,7 +24,7 @@ const PLATE = { ...LENS, id: "plate-1", margin_squares: 1.5, enabled: true };
 
 function status(patch: Partial<CalibrationStatus> = {}, views = 0): CalibrationStatus {
   return {
-    editable: true, source: "camera",
+    source: "camera",
     board: { dictionary: "DICT_4X4_250", squares: [24, 16], corners: 345, printed_square_mm: 12.94 },
     lens: null, plate: null,
     session: { views, min_views: 8, coverage: [[1, 0], [0, 0]], solved: null },
@@ -172,12 +180,41 @@ describe("CalibrationDialog", () => {
     expect(screen.getByRole("spinbutton", { name: "Margin (squares)" })).toHaveValue(1.5);
   });
 
-  it("is read-only on other PCs", async () => {
-    vi.mocked(getCalibration).mockResolvedValue(status({ editable: false, lens: LENS, plate: PLATE, flattening: { state: "on", code: "" } }));
+  it("tints the picture only while the board is being shown to the camera", async () => {
+    vi.mocked(getCalibration).mockResolvedValue(status());
+    act_.mockResolvedValue(answer({ code: "view_added", status: status({}, 1) }));
+    open();
+    const button = await screen.findByRole("button", { name: "Take one picture" });
+    fireEvent.load(screen.getByAltText("Camera picture before correction"));
+    expect(document.querySelector(".cal-cell")).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(document.querySelectorAll(".cal-cell")).toHaveLength(4));
+  });
+
+  it("says why there is no camera picture", async () => {
+    vi.mocked(getCalibration).mockResolvedValue(status());
+    open();
+    expect(await screen.findAllByText("No camera found. Check the USB cable.")).not.toHaveLength(0);
+  });
+
+  it("asks before unsaved picture values are lost and puts the earlier ones back", async () => {
+    const exposure = (value: number) => ({ serial: "12345678", saved: true, controls: [{ name: "exposure_us", kind: "number" as const, unit: "us", value, locked: false, min: 20, max: 1000000 }] });
+    vi.mocked(getCalibration).mockResolvedValue(status());
+    vi.mocked(getCameraStatus).mockResolvedValue({ camera_connected: true, camera_name: "DFK 33UX178", camera_serial: "12345678", mode: "camera", last_error: "", error_code: "", orientation_deg: 90 });
+    vi.mocked(getCameraControls).mockResolvedValue(exposure(5000));
+    vi.mocked(setCameraControls).mockImplementation(async (values) => exposure(Number(values.exposure_us)));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
     const { onClose } = open();
-    expect(await screen.findByText(/only be changed in a browser on the main PC/)).toBeInTheDocument();
-    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Close"]);
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(onClose).toHaveBeenCalled();
+    const input = await screen.findByRole("spinbutton", { name: "Exposure time" });
+    fireEvent.change(input, { target: { value: "8000" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(setCameraControls).toHaveBeenLastCalledWith({ exposure_us: 8000 }, false));
+    await screen.findByText("Not saved");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(setCameraControls).toHaveBeenLastCalledWith({ exposure_us: 5000 }, false);
   });
 });

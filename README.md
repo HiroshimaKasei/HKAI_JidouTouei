@@ -1,19 +1,22 @@
 # AI自動投影
 
-**AI Automatic Projection Inspection** — A Windows-based camera/SAM-to-PDF overlay workstation for production profile inspection, with a browser interface accessible from authorized company LAN computers.
+**AI Automatic Projection Inspection** — A Windows-based camera/SAM-to-PDF overlay program for production profile inspection. It runs in its own window on one PC, updates itself from GitHub, and cannot be reached from other PCs.
 
 ## はじめに ｜ 日本語の操作手順書
 
-**[図でわかる操作手順書（PDF・全9ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
+**[図でわかる操作手順書（PDF・全10ページ）](docs/user_guide/AI自動投影_かんたん操作ガイド.pdf)** · [HTML版（展開後にブラウザーで開く）](docs/user_guide/AI自動投影_かんたん操作ガイド.html)
 
 | やりたいこと | ページ |
 |---|---|
-| 新しいメインPCにインストールする | 1 |
+| 新しいPCにインストールする | 1 |
 | 毎日の起動・図面を開く・撮影する | 2 |
 | 部品の輪郭を指定して確定する | 3 |
 | 図面に合わせて移動・回転する | 4 |
 | 保存する・結果PDFと編集用ファイルを取り出す | 5 |
 | 保存済みの検査を再開する・終了する | 6 |
+| 図面フォルダー・保存先・モデルを設定する | 7 |
+| カメラを選ぶ・向きと明るさを合わせる・正方形に切り抜く | 8 |
+| カメラを校正する・Google ドライブにつなぐ | 9・10 |
 
 The PDF is self-contained and prints on A4 landscape. To read the HTML offline, keep the guide's `assets` folder beside it. All pictured inspection data is synthetic.
 
@@ -31,19 +34,20 @@ The current UI uses **Camera | PDF Overlay | Inspector** resizable panels. Langu
 - PDF overlay sample move/rotate, per-sample styles, multi-page assignments, sample selection and previous-sample placement inheritance.
 - Local project save/load, `.hkai` archive import and downloads for saved archives and generated PDFs; source PDF, PNG captures/masks and DXF.
 - Undo/redo for sample editing and numeric placement in display pixels. Hidden samples remain editable but are omitted from PDF output; their contour DXF is retained.
-- Single active operator lease; LAN allowlist; one-click Windows daily launch.
-- Settings dialog, changeable only on the main PC: drawing folder with search by part number, copy-to folder for saved results, SAM model and compute device. Both folders can be Google Drive for desktop folders; that program does the syncing, not this app.
-- Google Drive after signing in with a Google account on the main PC: pick drawing PDFs from a Drive folder, send the result PDF and the editable `.hkai` to another one after each save, and open a `.hkai` from Drive again to keep editing. See [Google Drive setup](#google-drive-setup). Tested against a simulated Google only so far.
+- A program window (Microsoft Edge WebView2) with a Desktop icon. It checks GitHub for a new version at every start and works without internet too. The server answers this PC only.
+- Settings dialog: drawing folder with search by part number, copy-to folder for saved results, SAM model and compute device, automatic update. Both folders can be Google Drive for desktop folders; that program does the syncing, not this app.
+- Google Drive after signing in with a Google account: pick drawing PDFs from a Drive folder, send the result PDF and the editable `.hkai` to another one after each save, and open a `.hkai` from Drive again to keep editing. See [Google Drive setup](#google-drive-setup). Tested against a simulated Google only so far.
 - Automatic outline: after a capture the app finds the one part in the middle and proposes its outline; the operator checks it and accepts it, or corrects it with clicks. It can be switched off in Settings. Measured on synthetic pictures only so far.
-- Camera calibration in Settings with the A3 ChArUco board of HKAI_AIKENSA (24×16, `DICT_4X4_250`): first the lens, then the same board on the plate as the reference that flattens and crops every capture. The printable board PDF is on that page. It straightens pictures; it is not a dimensional calibration.
+- Camera page in Settings, as in HKAI_AIKENSA: choose the camera by serial number, turn the picture by 0/90/180/270°, and set exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction with the live picture beside them. Saved values are kept per camera and applied at every start. A part of the picture can be cropped, by default a square: drag it on the live picture or type its size. Works with and without calibration.
+- Camera calibration on the same page with the A3 ChArUco board of HKAI_AIKENSA (24×16, `DICT_4X4_250`): first the lens, then the same board on the plate as the reference that flattens and crops every capture. The printable board PDF is on that page. It straightens pictures; it is not a dimensional calibration.
 
 ### Not available yet
 
-Administrator authentication, two-way Drive synchronization, and a PDF-native coordinate migration. See [Review Notes](docs/REVIEW_NOTES.md).
+Use from other PCs, administrator authentication, two-way Drive synchronization, and a PDF-native coordinate migration. See [Review Notes](docs/REVIEW_NOTES.md).
 
 ## Google Drive setup
 
-Done once by an administrator, on the main PC:
+Done once by an administrator, on the inspection PC:
 
 1. In the [Google Cloud console](https://console.cloud.google.com/) create a project with the company account and enable the **Google Drive API**.
 2. On the OAuth consent screen choose the audience **Internal** (Google Workspace). With *External* in testing, Google ends every sign-in after 7 days.
@@ -55,31 +59,39 @@ Google asks for access to all of Drive, because results are saved into a folder 
 
 ## Hardware and software
 
-- Main machine: **Windows 11**, Python **3.11 recommended**, Node.js **20+** for building.
+- **Windows 11**, Git, Node.js **20+** and Python **3.11 recommended**; setup installs what is missing.
 - Imaging Source **DFK 33UX178** camera and matching ImagingControl4 driver/SDK for camera work. Tests without hardware cannot verify USB acquisition.
 - SAM ViT-B checkpoint: `models/sam_vit_b_01ec64.pth` (not committed). Other models appear in Settings and become selectable once their checkpoint is in `models/`: SAM ViT-L `sam_vit_l_0b3195.pth`, ViT-H `sam_vit_h_4b8939.pth`, and SAM 2.1 `sam2.1_hiera_tiny.pt` / `_small.pt` / `_base_plus.pt` / `_large.pt`. SAM 2.1 also needs Meta's `sam2` package, which is optional and not in `requirements.txt`: with Git installed, set `SAM2_BUILD_CUDA=0` and run `.venv\Scripts\python.exe -m pip install "git+https://github.com/facebookresearch/sam2.git"` (the PyPI package named `sam2` is a third-party copy). Checkpoints come from `https://dl.fbaipublicfiles.com/segment_anything_2/092824/<file>`. Only SAM 2.1 Tiny on CPU has been run, on the development PC with synthetic images. SAM 3 is not supported: it needs Python 3.12+, a CUDA GPU and gated checkpoints.
 - Torch 2.9 dependency and a suitable CUDA build/driver for the GPU; if unavailable, `SAM_DEVICE=auto` falls back to CPU. Do not assume a CPU installation has GPU acceleration.
 
 ## First-time Windows installation
 
-**メインPCのみ：フォルダーを展開し、`setup_workstation.bat` をダブルクリックしてください。**
-完了後はデスクトップのカメラアイコン「AI自動投影」から起動します。他のLAN端末はブラウザーだけで利用できます。
+**`bat` フォルダーの `setup.bat` をダブルクリックしてください。** 完了すると、デスクトップにカメラのアイコン「AI自動投影」ができます。
 
-1. Extract the application to a permanent, writable folder on the main PC (not inside a ZIP). Double-click **[setup_workstation.bat](setup_workstation.bat)** with an internet connection. If needed, it requests Node.js LTS, the Microsoft Visual C++ x64 Redistributable, and standalone 64-bit Python 3.11 through Windows Package Manager. Approve installer prompts only if company policy permits. Without WinGet, use the corresponding IT-approved installers and rerun setup. Git is not needed for setup.
-2. Setup creates or reuses the project-local `.venv`, installs the pinned Python dependencies (including matching Torch/Torchvision, SAM and Windows IC4 bindings), checks dependencies and imports, restores locked npm packages, and builds the production interface. It does not erase existing projects, replace an incompatible `.venv`, change the firewall, or start a server. Correct any reported error and rerun.
-3. Setup creates **AI自動投影** on the current user's desktop with the smiling camera icon. Use this shortcut for daily startup. To recreate it after moving the folder, double-click **[create_desktop_shortcut.bat](create_desktop_shortcut.bat)**. To stage a link elsewhere, pass an existing folder path in quotes. The shortcut references the icon in the application folder; do not remove it.
+1. Get the program into a permanent, writable folder, either with `git clone https://github.com/HiroshimaKasei/HKAI_JidouTouei.git` or by unpacking the ZIP from GitHub.
+2. Double-click **[bat\setup.bat](bat/setup.bat)** with an internet connection. It
+   - asks Windows Package Manager for what is missing (Git, Node.js LTS, Visual C++ x64 runtime, WebView2, Python 3.11 64-bit); approve these only if company policy permits,
+   - connects a folder that came from a ZIP to GitHub, so that it can update itself,
+   - creates or reuses `.venv`, installs the pinned packages and builds the screens,
+   - puts **AI自動投影** with the smiling camera icon on the Desktop.
+3. Put the official `sam_vit_b_01ec64.pth` into `models/`. Outlines need it.
+4. For live capture install the vendor's driver (IC4 GenTL Driver for USB3Vision Devices) and plug in the DFK. The Python package is not a USB driver.
 
-**Before the first inspection:** provision the official `models/sam_vit_b_01ec64.pth` separately. For live capture install the vendor's camera runtime/driver, plug in the DFK and check acquisition; the IC4 Python binding is not a USB driver. A missing checkpoint does not block software setup, but segmentation cannot work without it. Check CUDA separately if GPU acceleration is required.
+Setup never touches `data/` or `models/`, never replaces an unsuitable `.venv` and does not change the firewall. Correct a reported error and run it again. After moving the folder, double-click [bat\create-desktop-shortcut.bat](bat/create-desktop-shortcut.bat).
 
-For unattended **software preparation only**, run [prepare_lan.bat](prepare_lan.bat); it returns a nonzero exit code on failure. No desktop shortcut is created by that command. Daily launch never reinstalls packages.
+**Coming from a version before December 2026** (`setup_workstation.bat`, `launch_operator.bat`): get the new version (`git pull`, or unpack the new ZIP over the old folder), then run `bat\setup.bat` once. Projects and settings stay. The old icon is replaced. The old firewall rule for port 8000, if one was made for this program, is not needed any more; HKAI_AIKENSA uses that port, so check before removing it.
 
 ## Daily operation
 
-- Main PC: double-click **AI自動投影** desktop shortcut (or `launch_operator.bat`). It starts the prepared FastAPI server when needed and opens `http://127.0.0.1:8000`.
-- Other approved company PC: open `http://<MAIN-PC-LAN-IP>:8000` in a browser. They need no Python, Node.js or camera drivers.
-- Stop: `stop_operator.bat` on the server PC; closing a browser tab alone does not stop the backend.
-- After source code/dependency updates: rerun `prepare_lan.bat` before `launch_operator.bat`.
-- Dev server: `start.bat` launches development mode (frontend Vite port 5173, backend port 8000). Production uses port 8000 for both API and built frontend.
+- Start: the **AI自動投影** icon on the Desktop. The window opens at once and shows the update check, the installation of an update and the start. A small black window (the server) stays in the taskbar.
+- Stop: close the window. The server ends by itself. When an inspection is not saved, the window asks first.
+- A second double-click brings the open window to the front.
+
+### Automatic update
+
+Every start asks GitHub for the state of the branch this folder follows (`main`), takes it over with `git merge --ff-only`, and then installs packages and builds screens if they changed. It never blocks the start: without internet, or when something goes wrong, the present version starts, and an update that could not be finished is finished by the next start. Files changed on this PC are never thrown away; the program then stays at its version and says so on the start screen and in Settings. It can be switched off in Settings. Log: `logs/update.log`.
+
+The GitHub repository can be read without signing in, so the PCs need no password for it.
 
 ### Operator inspection flow
 
@@ -88,7 +100,7 @@ For unattended **software preparation only**, run [prepare_lan.bat](prepare_lan.
 3. On frozen image, left click to add positive prompts; right click for negative prompts; select a SAM candidate and **Accept Mask / マスクを確定**.
 4. In the center PDF, drag accepted samples to translate, right-drag to rotate. New samples inherit the **previous sample's position/rotation**; don't auto-center them.
 5. In the right inspector, choose sample visibility, line colors, solid/dashed/dash-dot type and width, plus the existing overlay scale.
-6. **Save / 保存** persists to the main PC's `data/projects/<project_id>/`. Download links appear for successfully generated artifacts. A PDF export failure is reported separately from the editable project save. Changes made while saving remain unsaved.
+6. **Save / 保存** persists to `data/projects/<project_id>/` on this PC. Download links appear for successfully generated artifacts. A PDF export failure is reported separately from the editable project save. Changes made while saving remain unsaved.
 7. **Load / 読み込み** opens the local project picker. **Import project** accepts a `.hkai` archive; an existing project ID is not overwritten.
 
 An active capture and unfinished segmentation are temporary and are **not** saved in the project. Accept a mask as a sample, then save the project; the application warns before discarding active work. Undo history is local to the current session.
@@ -100,7 +112,8 @@ An active capture and unfinished segmentation are temporary and are **not** save
 ```text
 frontend/src/
   App.tsx                      main workflow/state, three-pane layout
-  api.ts                      FastAPI calls and operator token
+  api.ts                      FastAPI calls and window token
+  desktop.ts                  what the program window offers the page
   i18n.ts                     Japanese/English dictionary
   types/models.ts             sample/line-style types
   components/
@@ -109,19 +122,20 @@ frontend/src/
     InspectionInspector.tsx   samples and line styles
     SegmentationControls.tsx  SAM controls alongside the camera
     ProjectPicker.tsx         local project picker
+    CameraSection.tsx         camera choice, rotation and picture values
+    CropSection.tsx           crop of the picture, a square by default
+    CalibrationDialog.tsx     camera page with lens and plate calibration
   styles.css                  corporate colors, resizing, responsive layout
 backend/
-  app/main.py                 FastAPI app, LAN gate, static assets
-  app/routers/                camera, SAM, project, session and health
+  app/main.py                 FastAPI app, this-PC-only check, static assets
+  app/routers/                camera, SAM, project, settings, session, system and health
   app/services/               camera, SAM, contour/DXF, PDF export, project, lock
   app/schemas/models.py       Pydantic project payloads
-  run_server.py               production uvicorn entrypoint
+  app/desktop/                program window, loading page, single instance
+  run_server.py               server entry point
   tests/                      pytest tests
-setup_workstation.bat         first-run setup/build and desktop shortcut
-prepare_lan.bat               reusable dependency install/build
-launch_operator.bat            daily launcher
-create_desktop_shortcut.bat    Windows shortcut
-stop_operator.bat              stop launcher-managed backend
+bat/                          setup.bat, start.bat (Desktop icon), create-desktop-shortcut.bat
+scripts/                      what they run: setup, run, update, create-shortcut
 ```
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full sequence, saved project structure, endpoints and coordinate rules.
@@ -131,13 +145,14 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full sequence, saved 
 | Variable | Meaning |
 |---|---|
 | `SAM_DEVICE` | `auto` (default), `cpu`, or `cuda`. Used until the compute device is saved once in Settings; after that `data/settings.json` decides |
-| `HKAI_HOST` | Production listen address; default `0.0.0.0` |
-| `HKAI_PORT` | Production port; default `8000` |
-| `HKAI_TRUSTED_LAN_CIDRS` | Allowed client IP networks; defaults include RFC1918 ranges and loopback — restrict to real company subnets |
-| `HKAI_OPERATOR_LOCK_TTL_SECONDS` | Operator lease TTL (default 300 seconds) |
+| `HKAI_PORT` | Port on this PC; default `8020`, because HKAI_AIKENSA uses 8000 |
 | `VITE_API_BASE` | Optional frontend API override; production normally uses same origin |
 
-Bind LAN port 8000 only within approved company network segments and scope Windows Firewall rules accordingly. The CIDR gate and operator lock are **not** user authentication. Never expose the app to the public Internet.
+The server listens on `127.0.0.1` only and refuses every request that does not come from this PC under this PC's own address. That is not a login: everybody who uses this Windows account can use the program.
+
+## Development
+
+`scripts\run.ps1 -Mode dev` starts the backend and Vite (http://127.0.0.1:5173) without updating. `bat\start.bat -NoUpdate -Browser` runs the installed program in the browser.
 
 ## Tests
 

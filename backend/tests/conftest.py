@@ -9,6 +9,11 @@ if str(ROOT) not in sys.path:
 
 import pytest
 
+from app.services import ic4_camera
+
+# No test may open a camera that happens to be connected. Imported before app.state, which starts the camera thread.
+ic4_camera.ic4 = None
+
 
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
@@ -57,3 +62,22 @@ def isolated_calibration(tmp_path, monkeypatch):
         monkeypatch.setattr(f"{module}.calibration_service", service)
     monkeypatch.setattr(app.state.camera_service, "_flatten", service.flatten)
     return service
+
+
+@pytest.fixture(autouse=True)
+def isolated_camera(tmp_path, monkeypatch):
+    """Never let a test read or replace the workstation's real data/camera.json."""
+    import app.state
+    from app.services.camera_settings import CameraSettingsStore
+
+    store = CameraSettingsStore(tmp_path / "isolated-camera.json")
+    monkeypatch.setattr(app.state.camera_service, "_store", store)
+    return store
+
+
+@pytest.fixture(autouse=True)
+def test_client_counts_as_this_pc(monkeypatch):
+    """TestClient calls itself "testclient" and asks for "testserver"; real requests must be local."""
+    import app.main
+
+    monkeypatch.setattr(app.main, "LOCAL_NAMES", app.main.LOCAL_NAMES | {"testclient", "testserver"})

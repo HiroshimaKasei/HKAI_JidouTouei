@@ -22,8 +22,6 @@ from app.services.project_service import ProjectService
 from app.services.operator_session_service import OperatorSessionService
 from tests.fake_google import CLIENT_FILE, CLIENT_ID, CLIENT_SECRET, FakeGoogle, PlainVault, _error
 
-MAIN_PC = ("127.0.0.1", 50000)
-LAN_PC = ("192.168.10.25", 50000)
 
 
 @pytest.fixture
@@ -57,8 +55,8 @@ def workstation(google, root, tmp_path, monkeypatch, isolated_settings):
 
 @pytest.fixture
 def main_pc(workstation):
-    client = TestClient(app, client=MAIN_PC)
-    claim = client.post("/api/session/claim", json={"operator_name": "tester", "client_id": "main"})
+    client = TestClient(app)
+    claim = client.post("/api/session/claim", json={"client_id": "main"})
     client.headers["X-Operator-Token"] = claim.json()["token"]
     return client
 
@@ -184,18 +182,9 @@ def test_disconnect_revokes_and_keeps_the_client(main_pc, google, root):
     assert GoogleAccount(root, google.client(), PlainVault()).state == "signed_out"
 
 
-def test_other_pcs_can_neither_change_nor_see_the_account(main_pc, google, workstation):
+def test_changing_the_connection_needs_the_window_token(main_pc, google, workstation):
     sign_in(main_pc, google)
-    lan = TestClient(main_pc.app, client=LAN_PC, headers=dict(main_pc.headers))
-    assert lan.get("/api/google").json() == {"editable": False, "state": "connected", "email": "", "connected_at": "",
-                                             "client_id": "", "signing_in": False, "error": ""}
-    assert lan.post("/api/google/client", files={"file": ("c.json", CLIENT_FILE)}).status_code == 403
-    for path in ("connect", "connect/cancel", "disconnect"):
-        assert lan.post(f"/api/google/{path}").status_code == 403
-    for path in ("callback?state=a&code=b", "folders", "folder?link=abcdefghijkl"):
-        assert lan.get(f"/api/google/{path}").status_code == 403
-    without_lock = TestClient(main_pc.app, client=MAIN_PC)
-    assert without_lock.post("/api/google/disconnect").status_code == 423
+    assert TestClient(main_pc.app).post("/api/google/disconnect").status_code == 423
     assert workstation.account.state == "connected"
 
 
@@ -254,9 +243,6 @@ def test_settings_check_the_folders_with_google(main_pc, google):
     saved = main_pc.post("/api/settings", json={"google_drawings_folder": drawings, "drawing_source": "google"}).json()
     assert saved["settings"]["google_drawings_path"] == "My Drive / 図面"
     assert saved["folders"]["google_drawings"] == {"configured": True, "ok": True, "code": ""}
-    lan = TestClient(main_pc.app, client=LAN_PC).get("/api/settings").json()
-    assert lan["settings"]["google_drawings_folder"] == lan["settings"]["google_drawings_path"] == ""
-    assert lan["folders"]["google_drawings"]["configured"] is True
 
     # An unrelated change saves while Google cannot be reached.
     google.trouble.append(("GET /drive", httpx.ConnectError("offline")))
@@ -654,7 +640,7 @@ def test_only_real_projects_in_the_save_folder_can_be_opened(main_pc, google, wo
     answer = main_pc.post("/api/google/projects/open", json={"file_id": broken})
     assert answer.status_code == 400 and answer.json()["detail"] == "google:not_a_project"
     assert main_pc.post("/api/google/projects/open", json={"file_id": elsewhere}).status_code == 404
-    assert TestClient(main_pc.app, client=MAIN_PC).post("/api/google/projects/open", json={"file_id": broken}).status_code == 423
+    assert TestClient(main_pc.app).post("/api/google/projects/open", json={"file_id": broken}).status_code == 423
 
 
 def test_a_full_disk_for_the_queue_does_not_undo_a_save(main_pc, google, workstation, monkeypatch):

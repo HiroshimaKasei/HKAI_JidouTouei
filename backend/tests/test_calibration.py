@@ -21,11 +21,8 @@ from app.services.calibration_service import (
     build_plate_plan,
     orient_points,
 )
-from app.services.camera_service import CameraService
 from app.state import camera_service
 
-MAIN_PC = ("127.0.0.1", 50000)
-LAN_PC = ("192.168.10.25", 50000)
 KEY = "DFK 33UX178:12345678"
 
 
@@ -65,14 +62,6 @@ def calibrated(tmp_path, calibrated_files) -> CalibrationService:
     for name, text in calibrated_files.items():
         (root / name).write_text(text, encoding="utf-8")
     return CalibrationService(root)
-
-
-@pytest.fixture(autouse=True)
-def _release_operator_lock():
-    yield
-    from app.state import operator_session_service
-
-    operator_session_service.__init__(ttl_seconds=300)
 
 
 # ---- the board -----------------------------------------------------------
@@ -226,7 +215,7 @@ def test_flattened_plate_is_square_cropped_and_keeps_the_preview_orientation(cal
     assert np.linalg.norm(offsets - offsets.mean(axis=0), axis=1).max() < 0.5
 
     # The same dots in the raw picture are visibly uneven, so the test means something.
-    raw_dots = _dots(CameraService._rotate(raw, orientation))
+    raw_dots = _dots(np.rot90(raw, -orientation // 90))
     assert len(raw_dots) == len(centres)
     assert np.linalg.norm(_similarity_residual(raw_dots, target), axis=1).max() > 5
 
@@ -330,7 +319,7 @@ def test_unreadable_files_are_kept_and_ignored(tmp_path, content) -> None:
 # ---- API -----------------------------------------------------------------
 
 def _operator(client: TestClient) -> dict[str, str]:
-    claim = client.post("/api/session/claim", json={"operator_name": "pytest", "client_id": "calibration-test"})
+    claim = client.post("/api/session/claim", json={"client_id": "calibration-test"})
     return {"X-Operator-Token": claim.json()["token"]}
 
 
@@ -343,21 +332,8 @@ def shows(monkeypatch):
     return show
 
 
-def test_lan_browsers_see_the_status_but_cannot_calibrate() -> None:
-    with TestClient(app, client=LAN_PC) as lan:
-        body = lan.get("/api/calibration").json()
-        assert body["editable"] is False and body["lens"] is None
-        assert "camera_key" not in json.dumps(body)
-        headers = _operator(lan)
-        for path in ("detect", "lens/views", "lens/views/remove-last", "lens/views/clear", "lens/solve", "lens/save",
-                     "plate/detect", "plate/preview", "plate/save", "plate/enabled"):
-            answer = lan.post(f"/api/calibration/{path}", json={"enabled": True}, headers=headers)
-            assert answer.status_code == 403, path
-        assert lan.get("/api/calibration/board.pdf").content.startswith(b"%PDF")
-
-
 def test_whole_workflow_through_the_api(shows, lens_frames, plate_frame) -> None:
-    with TestClient(app, client=MAIN_PC) as client:
+    with TestClient(app) as client:
         assert client.post("/api/calibration/lens/views", json={}).status_code == 423
         headers = _operator(client)
         post = lambda path, body=None: client.post(f"/api/calibration/{path}", json=body or {}, headers=headers).json()
@@ -388,12 +364,22 @@ def test_whole_workflow_through_the_api(shows, lens_frames, plate_frame) -> None
         assert size("/api/camera/frame") == (captured["height"], captured["width"])
         assert size("/api/camera/frame?raw=true") == (sim.SIZE[0], sim.SIZE[1])
 
+        # A square of the straightened plate. It belongs to this plate reference and is not used without it.
+        side = min(captured["width"], captured["height"]) - 40
+        square = {"x": 5, "y": 7, "width": side, "height": side}
+        assert client.post("/api/camera/crop", json=square, headers=headers).json()["state"] == "on"
+        whole = cv2.imdecode(np.frombuffer(bytes.fromhex(captured["capture_png_hex"]), np.uint8), cv2.IMREAD_COLOR)
+        cut = client.post("/api/camera/capture", headers=headers).json()
+        cut = cv2.imdecode(np.frombuffer(bytes.fromhex(cut["capture_png_hex"]), np.uint8), cv2.IMREAD_COLOR)
+        assert np.array_equal(cut, whole[7:7 + side, 5:5 + side])
+
         assert post("plate/enabled", {"enabled": False})["status"]["flattening"]["state"] == "off"
+        assert client.get("/api/camera/crop").json()["state"] == "problem"
         assert client.post("/api/camera/capture", headers=headers).json()["flattened"] is False
 
 
 def test_no_picture_is_a_normal_answer(shows, monkeypatch) -> None:
-    monkeypatch.setattr(camera_service, "_latest_native_frame", None)
-    with TestClient(app, client=MAIN_PC) as client:
+    monkeypatch.setattr(camera_service, "_latest", None)
+    with TestClient(app) as client:
         answer = client.post("/api/calibration/detect", headers=_operator(client))
         assert answer.status_code == 200 and answer.json()["code"] == "no_frame"

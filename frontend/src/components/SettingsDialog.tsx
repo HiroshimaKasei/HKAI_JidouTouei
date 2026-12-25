@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import {
   browseFolders,
   getCalibration,
+  getCrop,
   getGoogleStatus,
   getSettings,
   getUploads,
@@ -10,6 +11,7 @@ import {
   saveSettings,
   SettingsValidationError,
   type CalibrationStatus,
+  type CropInfo,
   type DrawingSelection,
   type FolderListing,
   type FolderState,
@@ -54,6 +56,19 @@ const MODEL_STATUS_KEYS: Record<SamModelInfo["status"], TranslationKey> = {
   missing_checkpoint: "modelMissingCheckpoint",
   missing_package: "modelMissingPackage",
   unsupported: "modelUnsupported",
+};
+
+// Codes written by scripts/update.ps1.
+const UPDATE_KEYS: Record<string, TranslationKey> = {
+  up_to_date: "updateCurrent",
+  updated: "updateDone",
+  offline: "updateOffline",
+  disabled: "updateDisabled",
+  not_git: "updateNotGit",
+  local_changes: "updateLocalChanges",
+  diverged: "updateDiverged",
+  merge_failed: "updateFailed",
+  failed: "updateFailed",
 };
 
 type FolderField = "drawings_dir" | "export_dir";
@@ -111,12 +126,12 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
   const [saving, setSaving] = useState(false);
   const [browsing, setBrowsing] = useState<FolderField | null>(null);
   const [calibration, setCalibration] = useState<CalibrationStatus | null>(null);
+  const [crop, setCrop] = useState<CropInfo | null>(null);
   const [calibrating, setCalibrating] = useState(false);
   const [google, setGoogle] = useState<GoogleStatus | null>(null);
   const [uploads, setUploads] = useState<UploadStatus | null>(null);
   const { dialogRef, onKeyDown } = useModalDialog(onClose, saving);
   const t = (key: TranslationKey) => translate(language, key);
-  const editable = Boolean(info?.editable);
 
   useEffect(() => {
     let active = true;
@@ -135,6 +150,7 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
     let active = true;
     // Only a summary: the rest of the settings work without it.
     void getCalibration().then((loaded) => { if (active) setCalibration(loaded); }).catch(() => undefined);
+    void getCrop().then((loaded) => { if (active) setCrop(loaded); }).catch(() => undefined);
     return () => { active = false; };
   }, [calibrating]);
 
@@ -203,19 +219,6 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
   function folderRow(field: FolderField, label: TranslationKey, help: TranslationKey, state: FolderState) {
     if (!form) return null;
     const inputId = `settings-${field}`;
-    if (!editable) {
-      return (
-        <div className="settings-field">
-          <span className="settings-label">{t(label)}</span>
-          <div className="settings-inline">
-            {state.configured
-              ? <span className={state.ok ? "status-chip ok" : "status-chip bad"}>{state.ok ? t("folderOk") : t(ERROR_KEYS[state.code] ?? "errNotFound")}</span>
-              : <span className="status-chip">{t("folderNotSet")}</span>}
-            <span className="hint inline">{t("hiddenOnLan")}</span>
-          </div>
-        </div>
-      );
-    }
     return (
       <div className="settings-field">
         <label className="settings-label" htmlFor={inputId}>{t(label)}</label>
@@ -255,7 +258,7 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
       : { id: "google_export_folder", path: "google_export_path" } as const;
     return (
       <DriveFolderField language={language} label={kind === "drawings" ? "driveDrawings" : "driveExport"} help={kind === "drawings" ? "driveDrawingsHelp" : "driveExportHelp"}
-        editable={editable} connected={googleState === "connected"} mustBeWritable={kind === "export"} error={fieldErrors[names.id] ?? ""}
+        connected={googleState === "connected"} mustBeWritable={kind === "export"} error={fieldErrors[names.id] ?? ""}
         folderId={form[names.id]} path={form[names.path]} changed={form[names.id] !== info.settings[names.id]}
         state={kind === "drawings" ? info.folders.google_drawings : info.folders.google_export}
         onChange={(id, path) => update({ [names.id]: id, [names.path]: path })} />
@@ -276,6 +279,13 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
     );
   }
 
+  function updateResult(result: SettingsInfo["program"]["update"]) {
+    const key = UPDATE_KEYS[result?.code ?? ""];
+    if (!key) return t("updateNotChecked");
+    const good = result?.code === "updated" || result?.code === "up_to_date";
+    return <span className={good ? "status-chip ok" : "status-chip"}>{t(key)}</span>;
+  }
+
   function calibrationSummary() {
     if (!calibration) return null;
     const { lens, plate, flattening } = calibration;
@@ -289,6 +299,13 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
             ? <span className="status-chip bad">{flatteningProblem(language, flattening.code)}</span>
             : <span className={flattening.state === "on" ? "status-chip ok" : "status-chip"}>{t(!plate ? "calNotDone" : flattening.state === "off" ? "calOff" : "calDone")}</span>}
         </dd>
+        {crop ? (
+          <>
+            <dt>{t("cropStep")}</dt>
+            <dd><span className={crop.state === "on" ? "status-chip ok" : crop.state === "problem" ? "status-chip bad" : "status-chip"}>
+              {crop.state === "on" && crop.crop ? `${crop.crop.width} × ${crop.crop.height} px` : t(crop.state === "problem" ? "calRedo" : "cropOff")}</span></dd>
+          </>
+        ) : null}
       </dl>
     );
   }
@@ -302,14 +319,13 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
         {!info && !loadError ? <p role="status">{t("loading")}</p> : null}
         {info && form ? (
           <>
-            {!editable ? <p className="settings-notice" role="note">{t("settingsMainPcOnly")}</p> : null}
             {info.load_error ? <p className="settings-notice warn" role="alert">{t("settingsFileUnreadable")}</p> : null}
 
-            <GoogleConnection language={language} editable={editable} status={google} onStatus={setGoogle} />
+            <GoogleConnection language={language} status={google} onStatus={setGoogle} />
 
             <section className="settings-section" aria-labelledby="settings-drawings">
               <h3 id="settings-drawings">{t("drawingsSection")}</h3>
-              <fieldset className="settings-field" disabled={!editable}>
+              <fieldset className="settings-field">
                 <legend className="settings-label">{t("drawingSource")}</legend>
                 <div className="settings-inline">
                   {([["local", "sourceLocal"], ["google", "sourceGoogle"]] as const).map(([value, label]) => (
@@ -321,7 +337,7 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                 </div>
               </fieldset>
               {form.drawing_source === "google" ? driveField("drawings") : folderRow("drawings_dir", "drawingsFolder", "drawingsFolderHelp", info.folders.drawings)}
-              <fieldset className="settings-field" disabled={!editable}>
+              <fieldset className="settings-field">
                 <legend className="settings-label">{t("partSelection")}</legend>
                 {selections.map(([value, label]) => (
                   <label className="settings-choice" key={value}>
@@ -329,7 +345,7 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                     <span>{t(label)}</span>
                   </label>
                 ))}
-                {editable && !(form.drawing_source === "google" ? form.google_drawings_folder : form.drawings_dir.trim()) && form.drawing_selection !== "upload" ? <p className="hint">{t("selectionNeedsFolder")}</p> : null}
+                {!(form.drawing_source === "google" ? form.google_drawings_folder : form.drawings_dir.trim()) && form.drawing_selection !== "upload" ? <p className="hint">{t("selectionNeedsFolder")}</p> : null}
               </fieldset>
             </section>
 
@@ -337,13 +353,13 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
               <h3 id="settings-save">{t("saveSection")}</h3>
               <div className="settings-field">
                 <span className="settings-label">{t("localStore")}</span>
-                {info.storage ? <code className="path-text">{info.storage.projects_dir}</code> : <span className="hint inline">{t("hiddenOnLan")}</span>}
+                <code className="path-text">{info.storage.projects_dir}</code>
                 <p className="hint">{t("localStoreHelp")}</p>
               </div>
               {driveField("export")}
               {pendingUploads()}
               {folderRow("export_dir", "exportFolder", "exportFolderHelp", info.folders.export)}
-              <fieldset className="settings-field" disabled={!editable}>
+              <fieldset className="settings-field">
                 <legend className="settings-label">{t("exportWhat")}</legend>
                 <label className="settings-choice">
                   <input type="checkbox" checked={form.export_result_pdf} onChange={(event) => update({ export_result_pdf: event.target.checked })} />
@@ -369,12 +385,12 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
               <h3 id="settings-sam">{t("samSection")}</h3>
               <div className="settings-field">
                 <label className="settings-choice">
-                  <input type="checkbox" checked={form.auto_outline} disabled={!editable} aria-describedby="settings-auto-outline-help" onChange={(event) => update({ auto_outline: event.target.checked })} />
+                  <input type="checkbox" checked={form.auto_outline} aria-describedby="settings-auto-outline-help" onChange={(event) => update({ auto_outline: event.target.checked })} />
                   <span className="settings-strong">{t("autoOutline")}</span>
                 </label>
                 <p className="hint" id="settings-auto-outline-help">{t("autoOutlineHelp")}</p>
               </div>
-              <fieldset className="settings-field" disabled={!editable}>
+              <fieldset className="settings-field">
                 <legend className="settings-label">{t("samModel")}</legend>
                 <p className="hint">{t("samModelHelp")}</p>
                 {info.sam.models.map((model) => {
@@ -391,12 +407,12 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                   );
                 })}
                 {fieldErrors.sam_model ? <p className="error-text" role="alert">{fieldErrors.sam_model}</p> : null}
-                {info.storage ? <p className="hint">{t("modelsFolder")}: <code className="path-text">{info.storage.models_dir}</code></p> : null}
+                <p className="hint">{t("modelsFolder")}: <code className="path-text">{info.storage.models_dir}</code></p>
               </fieldset>
               <div className="settings-field">
                 <label className="settings-label" htmlFor="settings-sam-device">{t("samDevice")}</label>
                 <div className="settings-inline">
-                  <select id="settings-sam-device" value={form.sam_device} disabled={!editable} aria-invalid={Boolean(fieldErrors.sam_device)}
+                  <select id="settings-sam-device" value={form.sam_device} aria-invalid={Boolean(fieldErrors.sam_device)}
                     onChange={(event) => update({ sam_device: event.target.value as SamDevice })}>
                     {devices.map(([value, label]) => (
                       <option key={value} value={value} disabled={value === "cuda" && !info.sam.cuda_available && info.settings.sam_device !== "cuda"}>{t(label)}</option>
@@ -406,33 +422,31 @@ export function SettingsDialog({ language, hasActiveSegmentation, hasSamples, on
                 </div>
                 {fieldErrors.sam_device ? <p className="error-text" role="alert">{fieldErrors.sam_device}</p> : null}
               </div>
-              {editable ? <p className="hint">{t("samChangeWarning")}</p> : null}
+              <p className="hint">{t("samChangeWarning")}</p>
             </section>
 
-            <section className="settings-section" aria-labelledby="settings-network">
-              <h3 id="settings-network">{t("networkSection")}</h3>
-              {info.network ? (
-                <>
-                  <dl className="settings-facts">
-                    <dt>{t("lanAddress")}</dt>
-                    <dd>{info.network.lan_addresses.length
-                      ? info.network.lan_addresses.map((address) => <code className="path-text" key={address}>{`http://${address}:${info.network?.port}`}</code>)
-                      : t("noLanAddress")}</dd>
-                    <dt>{t("trustedRanges")}</dt>
-                    <dd>{info.network.trusted_cidrs.map((cidr) => <code className="path-text" key={cidr}>{cidr}</code>)}</dd>
-                    <dt>{t("operatorLock")}</dt>
-                    <dd>{info.network.operator_lock_seconds}</dd>
-                  </dl>
-                  <p className="hint">{t("networkHelp")}</p>
-                </>
-              ) : <p className="hint">{t("hiddenOnLan")}</p>}
+            <section className="settings-section" aria-labelledby="settings-program">
+              <h3 id="settings-program">{t("programSection")}</h3>
+              <dl className="settings-facts">
+                <dt>{t("programVersion")}</dt>
+                <dd>{info.program.version || t("programUnknown")}</dd>
+                <dt>{t("programLastUpdate")}</dt>
+                <dd>{updateResult(info.program.update)}</dd>
+              </dl>
+              <div className="settings-field">
+                <label className="settings-choice">
+                  <input type="checkbox" checked={form.auto_update} aria-describedby="settings-auto-update-help" onChange={(event) => update({ auto_update: event.target.checked })} />
+                  <span className="settings-strong">{t("autoUpdate")}</span>
+                </label>
+                <p className="hint" id="settings-auto-update-help">{t("autoUpdateHelp")}</p>
+              </div>
             </section>
           </>
         ) : null}
         {saveError ? <p className="error-text" role="alert">{saveError}</p> : null}
         <div className="dialog-actions">
-          <button onClick={onClose} disabled={saving}>{t(editable ? "cancel" : "close")}</button>
-          {editable ? <button className="primary-action" onClick={() => void save()} disabled={saving || !form}>{t(saving ? "saving" : "saveSettings")}</button> : null}
+          <button onClick={onClose} disabled={saving}>{t(form ? "cancel" : "close")}</button>
+          {form ? <button className="primary-action" onClick={() => void save()} disabled={saving}>{t(saving ? "saving" : "saveSettings")}</button> : null}
         </div>
       </div>
     </div>

@@ -10,21 +10,20 @@ from typing import Any
 from uuid import uuid4
 import zipfile
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from app import config
 from app import state as app_state
 from app.routers._operator_guard import require_operator_lock
-from app.routers.settings import is_main_pc, require_main_pc
 from app.services.google_account import MAX_CLIENT_FILE_BYTES, SIGN_IN_CODES, GoogleError
 from app.services.google_drive import folder_id_from
 from app.services.project_service import MAX_ARCHIVE_BYTES
 
 router = APIRouter(prefix="/api/google", tags=["google"])
 CALLBACK = "/api/google/callback"
-_MAIN_PC_OPERATOR = [Depends(require_main_pc), Depends(require_operator_lock)]
+_GUARDS = [Depends(require_operator_lock)]
 
 
 class _HideSignInAnswer(logging.Filter):
@@ -50,38 +49,33 @@ def google_http_error(exc: GoogleError) -> HTTPException:
 
 
 @router.get("")
-def google_status(request: Request) -> dict[str, Any]:
-    if is_main_pc(request):
-        return {"editable": True, **app_state.google.account.status()}
-    # Which account and client are used stays on the main PC.
-    return {"editable": False, "state": app_state.google.account.state, "email": "", "connected_at": "",
-            "client_id": "", "signing_in": False, "error": ""}
+def google_status() -> dict[str, Any]:
+    return app_state.google.account.status()
 
 
-@router.post("/client", dependencies=_MAIN_PC_OPERATOR)
-async def set_client(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
+@router.post("/client", dependencies=_GUARDS)
+async def set_client(file: UploadFile = File(...)) -> dict[str, Any]:
     raw = await file.read(MAX_CLIENT_FILE_BYTES + 1)
     try:
         app_state.google.account.set_client(raw)
     except GoogleError as exc:
         raise google_http_error(exc) from exc
-    return google_status(request)
+    return google_status()
 
 
-@router.post("/connect", dependencies=_MAIN_PC_OPERATOR)
-def connect(request: Request) -> dict[str, str]:
+@router.post("/connect", dependencies=_GUARDS)
+def connect() -> dict[str, str]:
     # Google accepts this address for desktop clients only as the loopback IP.
-    server = request.scope.get("server") or ("", config.LAN_DEFAULT_PORT)
     try:
-        return {"auth_url": app_state.google.account.start_sign_in(f"http://127.0.0.1:{server[1]}{CALLBACK}")}
+        return {"auth_url": app_state.google.account.start_sign_in(f"http://{config.HOST}:{config.PORT}{CALLBACK}")}
     except GoogleError as exc:
         raise google_http_error(exc) from exc
 
 
-@router.post("/connect/cancel", dependencies=_MAIN_PC_OPERATOR)
-def cancel_connect(request: Request) -> dict[str, Any]:
+@router.post("/connect/cancel", dependencies=_GUARDS)
+def cancel_connect() -> dict[str, Any]:
     app_state.google.account.cancel_sign_in()
-    return google_status(request)
+    return google_status()
 
 
 _PAGE = """<!doctype html><html lang="ja"><meta charset="utf-8"><title>AI自動投影</title>
@@ -89,7 +83,7 @@ _PAGE = """<!doctype html><html lang="ja"><meta charset="utf-8"><title>AI自動�
 h1{{font-size:22px}}small{{color:#5c6b78}}</style><h1>{ja}</h1><p>{ja_next}</p><small>{en}</small></html>"""
 
 
-@router.get("/callback", dependencies=[Depends(require_main_pc)], include_in_schema=False)
+@router.get("/callback", include_in_schema=False)
 def callback(state: str = Query("", max_length=200), code: str = Query("", max_length=2000),
              error: str = Query("", max_length=200)) -> HTMLResponse:
     """Google sends the browser back here. Only a sign-in started in the settings is accepted."""
@@ -107,14 +101,14 @@ def callback(state: str = Query("", max_length=200), code: str = Query("", max_l
     return HTMLResponse(page, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
-@router.post("/disconnect", dependencies=_MAIN_PC_OPERATOR)
-def disconnect(request: Request) -> dict[str, Any]:
+@router.post("/disconnect", dependencies=_GUARDS)
+def disconnect() -> dict[str, Any]:
     app_state.google.account.disconnect()
     app_state.google.forget_listings()
-    return google_status(request)
+    return google_status()
 
 
-@router.get("/folders", dependencies=[Depends(require_main_pc)])
+@router.get("/folders")
 def folders(parent: str = Query("", max_length=200)) -> dict[str, Any]:
     try:
         return app_state.google.drive.browse(parent)
@@ -122,7 +116,7 @@ def folders(parent: str = Query("", max_length=200)) -> dict[str, Any]:
         raise google_http_error(exc) from exc
 
 
-@router.get("/folder", dependencies=[Depends(require_main_pc)])
+@router.get("/folder")
 def folder_from_link(link: str = Query(..., max_length=500)) -> dict[str, Any]:
     try:
         return app_state.google.drive.folder(folder_id_from(link))

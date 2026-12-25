@@ -11,7 +11,6 @@ from app.services import auto_outline
 from app.services.sam_service import SamService
 
 W, H = 480, 720
-MAIN_PC = ("127.0.0.1", 50000)
 
 
 def _shape(kind: str) -> np.ndarray:
@@ -187,7 +186,7 @@ def test_nothing_found_leaves_no_prediction_behind(prepared):
 
 
 def test_the_route_needs_the_operator_and_a_known_capture(monkeypatch):
-    client = TestClient(app, client=MAIN_PC)
+    client = TestClient(app)
     assert client.post("/api/sam/auto-outline", json={"capture_id": "x"}).status_code == 423
     monkeypatch.setattr("app.routers._operator_guard.operator_session_service.assert_active", lambda token: True)
     assert client.post("/api/sam/auto-outline", json={"capture_id": "x"}, headers={"X-Operator-Token": "t"}).status_code == 400

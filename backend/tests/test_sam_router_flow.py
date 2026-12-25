@@ -67,7 +67,7 @@ def test_register_prepare_predict_accept_flow(monkeypatch) -> None:
     monkeypatch.setattr(sam_router, "sam_service", fake)
 
     client = TestClient(app)
-    claim = client.post("/api/session/claim", json={"operator_name": "pytest"})
+    claim = client.post("/api/session/claim", json={})
     assert claim.status_code == 200
     token = claim.json()["token"]
     headers = {"X-Operator-Token": token}
