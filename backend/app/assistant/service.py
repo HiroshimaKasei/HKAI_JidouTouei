@@ -57,7 +57,13 @@ class Screen(BaseModel):
     captured: bool = False
     outline_waits_for_a_person: bool = False
     outline_id: str = Field("", max_length=200)  # of the outline a person sees now; another one has another id
+    # What a question about an action would be about now (which inspection, which capture): another value, another situation.
+    about: dict[str, str] = Field(default_factory=dict, max_length=20)
     samples: list[ScreenSample] = Field(default_factory=list, max_length=500)
+
+    def subject(self, action: str) -> str:
+        return self.outline_id if action == "accept_outline" else self.about.get(action, "")
+
     message: str = Field("", max_length=500)
 
 
@@ -68,6 +74,8 @@ class Card:
     own: bool
     question: Question
     deadline: float
+    subject: str = ""  # what the question is about, see Screen.subject
+    how: str = ""  # pressed, spoken or typed
     id: str = field(default_factory=lambda: uuid4().hex)
     answer: str = ""  # yes / no / off / stopped / changed
     answered: threading.Event = field(default_factory=threading.Event)
@@ -128,8 +136,9 @@ class Assistant:
     # -- the page --
     def report(self, screen: Screen) -> None:
         self.screen, self._screen_at = screen, time.monotonic()
-        # はい is for the outline that was there when it was asked, not for the one after it.
-        self._withdraw("changed", lambda card: card.question.action == "accept_outline" and card.question.args["outline"] != screen.outline_id)
+        # はい is for what was on the screen when it was asked: another outline, capture or inspection ends the question.
+        # The page reports just before it answers, so a late はい cannot slip through between two reports.
+        self._withdraw("changed", lambda card: card.subject != screen.subject(card.question.action))
 
     def screen_age_text(self) -> str:
         if self.screen is None:
@@ -163,6 +172,7 @@ class Assistant:
         started = time.monotonic()
         cmd = COMMANDS.get(name)
         result, message = "failed", None
+        note: dict[str, Any] = {}
         try:
             if cmd is None:
                 raise CommandError("unknown", f"there is no command '{name}'")
@@ -173,7 +183,7 @@ class Assistant:
             except ValidationError as exc:
                 raise CommandError("bad_value", "; ".join(f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in exc.errors())) from None
             try:
-                data = self._operate(cmd, inputs, caller, stop) if cmd.kind == "O" else cmd.fn(self, inputs)
+                data = self._operate(cmd, inputs, caller, stop, note) if cmd.kind == "O" else cmd.fn(self, inputs)
             except CommandError:
                 raise
             except Exception as exc:
@@ -187,31 +197,35 @@ class Assistant:
         finally:
             shown = {str(k)[:40]: str(v)[:200] for k, v in list(args.items())[:12]} if isinstance(args, dict) else {}
             try:
-                self.log.add(agent=caller.name, command=name[:60], kind=cmd.kind if cmd else "-", args=shown, result=result, message=message,
+                self.log.add(agent=caller.name, command=name[:60], kind=cmd.kind if cmd else "-", args=shown, result=result, message=message, **note,
                              ms=round((time.monotonic() - started) * 1000))
             except OSError as exc:  # an operating command was refused before, see _operate
                 log.error("command log not written: %s", exc)
 
-    def _operate(self, cmd: Command, inputs: Any, caller: Caller, stop: threading.Event | None) -> dict[str, Any]:
+    def _operate(self, cmd: Command, inputs: Any, caller: Caller, stop: threading.Event | None, note: dict[str, Any]) -> dict[str, Any]:
         try:
             self.log.check()
         except OSError as exc:
             raise CommandError("log_failed", f"not done: the command log cannot be written ({exc.strerror})") from None
         if not self._screen_open():
             raise CommandError("no_screen", "not done: the program window is closed or minimized, so nobody can confirm it")
-        card = Card(cmd.name, caller.name, caller.own, cmd.fn(self, inputs), time.monotonic() + CONFIRM_S)
+        question = cmd.fn(self, inputs)
+        subject = self.screen.subject(question.action) if self.screen else ""
+        card = Card(cmd.name, caller.name, caller.own, question, time.monotonic() + CONFIRM_S, subject)
         with self._lock:
             if self._card is not None:
                 raise CommandError("pending", "another question is open on the screen; ask again after it")
             self._card = card
         try:
             self._wait_for_answer(card, stop)
+            if card.how:
+                note["answered"] = card.how
             if card.answer != "yes":
                 raise CommandError(*{
                     "": ("expired", f"not done: nobody answered within {CONFIRM_S:g} s"),
                     "off": ("off", "not done: operating was switched off"),
                     "stopped": ("stopped", "not done: the question was withdrawn"),
-                    "changed": ("changed", "not done: there is another outline on the screen now. The person has to look at it first"),
+                    "changed": ("changed", "not done: the screen has changed since the question was asked. The person has to look at it first"),
                 }.get(card.answer, ("declined", "not done: the person at the screen answered いいえ (no)")))
             if not card.finished.wait(WORK_S):
                 raise CommandError("no_answer", "the person agreed, but the screen has not said how it ended. Look at the screen")
@@ -231,12 +245,12 @@ class Assistant:
             elif time.monotonic() >= card.deadline:
                 self._answer(card, "")
 
-    def _answer(self, card: Card, answer: str) -> bool:
+    def _answer(self, card: Card, answer: str, how: str = "") -> bool:
         """The first answer counts."""
         with self._lock:
             if card.answered.is_set():
                 return False
-            card.answer = answer
+            card.answer, card.how = answer, how
             card.answered.set()
             return True
 
@@ -250,12 +264,12 @@ class Assistant:
         card = self._card
         return card.to_json() if card and not card.answered.is_set() else None
 
-    def answer(self, card_id: str, yes: bool) -> bool:
+    def answer(self, card_id: str, yes: bool, how: str = "pressed") -> bool:
         """はい / いいえ. False: the question is no longer open, and the page must do nothing."""
         card = self._card
         if card is None or card.id != card_id or time.monotonic() >= card.deadline:
             return False
-        return self._answer(card, "yes" if yes else "no")
+        return self._answer(card, "yes" if yes else "no", how)
 
     def finish(self, card_id: str, ok: bool, message: str) -> None:
         """The page did it, or could not."""

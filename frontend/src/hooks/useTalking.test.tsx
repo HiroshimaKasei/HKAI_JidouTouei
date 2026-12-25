@@ -265,7 +265,7 @@ describe("useTalking", () => {
       await say({ yes: true });
       expect(expected()).toEqual(["answer", "answer"]);
       expect(she.answer).toHaveBeenCalledTimes(1);
-      expect(she.answer).toHaveBeenCalledWith(card("c1"), true);
+      expect(she.answer).toHaveBeenCalledWith(card("c1"), true, "spoken");
       expect(she.ask).not.toHaveBeenCalled();
     });
 
@@ -277,7 +277,7 @@ describe("useTalking", () => {
       await pass(0);
       expect(speakAssistant).not.toHaveBeenCalled();
       await say({ yes: false });
-      expect(she.answer).toHaveBeenCalledWith(card("c1"), false);
+      expect(she.answer).toHaveBeenCalledWith(card("c1"), false, "spoken");
     });
 
     it.each([["another question", card("c2")], ["no question", null]])("gives no answer when %s is open meanwhile", async (_name, next) => {

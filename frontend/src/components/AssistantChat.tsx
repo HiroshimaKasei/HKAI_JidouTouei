@@ -68,7 +68,7 @@ export function AssistantChat({ language, talk, voice, mood, onClose, onButton, 
     const word = text.trim();
     if (card?.own && (YES.test(word) || NO.test(word))) {
       setText("");
-      void talk.answer(card, YES.test(word));
+      void talk.answer(card, YES.test(word), "typed");
     } else {
       send(text);
     }

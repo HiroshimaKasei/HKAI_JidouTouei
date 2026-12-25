@@ -153,9 +153,9 @@ _NOT_DONE = {
                 "en": "Another question is open on the screen. Answer it first, then tell me again."},
     "claimed": {"noda": "ごめんなのだ、まだ実行していないのだ。もう一度はっきり言ってほしいのだ。",
                 "ja": "すみません、まだ実行していません。もう一度はっきり言ってください。", "en": "Sorry, nothing was done yet. Please tell me once more."},
-    "changed": {"noda": "輪郭が変わったから、確定していないのだ。もう一度、画面で形を見てほしいのだ。",
-                "ja": "輪郭が変わったので、確定していません。もう一度、画面で形を見てください。",
-                "en": "The outline has changed, so it was not accepted. Please look at it once more."},
+    "changed": {"noda": "画面の内容が変わったから、実行していないのだ。画面を見てから、もう一度言ってほしいのだ。",
+                "ja": "画面の内容が変わったので、実行していません。画面を見てから、もう一度言ってください。",
+                "en": "The screen has changed, so nothing was done. Please look at it, then tell me again."},
     "off": {"noda": "実行していないのだ。", "ja": "実行していません。", "en": "It was not done."},
 }
 

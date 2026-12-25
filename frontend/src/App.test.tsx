@@ -276,7 +276,7 @@ describe("AI-chan, agents and the graphics card", () => {
     act(() => microphone.say());
     await waitFor(() => expect(apiMock.finishAssistantCard).toHaveBeenCalledWith("card-capture", true, ""));
     expect(apiMock.listenAssistant).toHaveBeenCalledWith(expect.any(ArrayBuffer), "en", "answer");
-    expect(apiMock.answerAssistantCard).toHaveBeenCalledWith("card-capture", true);
+    expect(apiMock.answerAssistantCard).toHaveBeenCalledWith("card-capture", true, "spoken");
     expect(apiMock.capture).toHaveBeenCalledTimes(1);
     delete (navigator as { mediaDevices?: unknown }).mediaDevices;
   });
@@ -293,6 +293,26 @@ describe("AI-chan, agents and the graphics card", () => {
     expect(screen.queryByText("Question from claude-code")).toBeNull();
   });
 
+  it("tells what is on the screen before every Yes, so that a late one cannot capture again", async () => {
+    const order: string[] = [];
+    let about: Record<string, string> = {};
+    apiMock.reportScreen.mockImplementation(async (now: { about: Record<string, string> }) => { order.push("report"); about = now.about; return assistantStatus({ mcp: true, card: assistantCard("capture") }); });
+    apiMock.answerAssistantCard.mockImplementationOnce(async () => { order.push("answer"); return false; });
+    render(<App />);
+    const yes = await screen.findByRole("button", { name: "Yes" });
+    const before = about.capture;
+    fireEvent.click(screen.getByRole("button", { name: "Capture" })); // somebody is faster
+    await waitFor(() => expect(apiMock.capture).toHaveBeenCalledTimes(1));
+    order.length = 0;
+    fireEvent.click(yes);
+    await waitFor(() => expect(order).toContain("answer"));
+    expect(order.slice(0, 2)).toEqual(["report", "answer"]);
+    expect(about.capture).not.toBe(before);
+    expect(about.save).toBe(about.open_drawing);
+    expect(apiMock.capture).toHaveBeenCalledTimes(1);
+    expect(apiMock.finishAssistantCard).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["No", true],
     ["Yes", false], // answered too late: the server no longer accepts it
@@ -301,7 +321,7 @@ describe("AI-chan, agents and the graphics card", () => {
     apiMock.reportScreen.mockResolvedValue(assistantStatus({ mcp: true, card: assistantCard("save") }));
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: button }));
-    await waitFor(() => expect(apiMock.answerAssistantCard).toHaveBeenCalledWith("card-save", button === "Yes"));
+    await waitFor(() => expect(apiMock.answerAssistantCard).toHaveBeenCalledWith("card-save", button === "Yes", "pressed"));
     await Promise.resolve();
     expect(apiMock.saveProject).not.toHaveBeenCalled();
     expect(apiMock.finishAssistantCard).not.toHaveBeenCalled();

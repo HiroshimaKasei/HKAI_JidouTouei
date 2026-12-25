@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { answerAssistantCard, askAssistant, finishAssistantCard, forgetAssistant, getAssistantStatus, reportScreen, stopAssistant,
-  type AssistantCard, type AssistantEvent, type AssistantScreen, type AssistantStatus } from "../api";
+  type AnsweredHow, type AssistantCard, type AssistantEvent, type AssistantScreen, type AssistantStatus } from "../api";
 import type { Language } from "../i18n";
 
 export type Turn = {
@@ -101,10 +101,12 @@ export function useAssistant(language: Language, screen: () => AssistantScreen, 
   }
 
   // The page does it itself, exactly as with the button, and only when the server says that the question was still open.
-  async function answer(card: AssistantCard, yes: boolean) {
+  async function answer(card: AssistantCard, yes: boolean, how: AnsweredHow = "pressed") {
     setAnswered(card.id);
     try {
-      if (!(await answerAssistantCard(card.id, yes)) || !yes) return;
+      // First what is on the screen now: when somebody was faster (captured, opened another inspection), the server closes the question.
+      if (yes) await reportScreen(latest.current.screen());
+      if (!(await answerAssistantCard(card.id, yes, how)) || !yes) return;
       const action = latest.current.actions[card.action];
       let problem = "unknown";
       try {

@@ -1126,9 +1126,11 @@ export function App() {
   const outlineWaits = hasSegCandidates && hasLatestPrediction && !isPredicting;
   // Names the outline a person sees now; empty when it cannot be seen.
   const outlineId = outlineWaits && page === "inspection" ? `${captureId}/${latestAcceptedRequestIdRef.current}/${selectedCandidateIndex}` : "";
+  const inspectionNow = () => `${projectIdRef.current}/${pdfSource ? drawingRef.current.name : ""}`;
   const assistant = useAssistant(language, () => ({
     language, drawing: pdfSource ? drawingRef.current.name : "", project_id: pdfSource ? projectIdRef.current : "", page: selectedPage,
     unsaved_changes: isDirty, captured: Boolean(captureId), outline_waits_for_a_person: outlineWaits, outline_id: outlineId,
+    about: { capture: `${inspectionNow()}/${captureEpochRef.current}`, save: inspectionNow(), open_drawing: inspectionNow(), open_project: inspectionNow() },
     message: translateStatus(language, statusText).slice(0, 500),
     samples: samples.map((s) => ({ id: s.sampleId, page: s.pageNumber, shown: s.transform.visible, selected: s.sampleId === selectedSampleId,
       x: s.transform.tx, y: s.transform.ty, rotation_degrees: s.transform.rotationDeg, mirrored: s.transform.mirrored })),

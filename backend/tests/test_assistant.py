@@ -388,9 +388,39 @@ def test_a_yes_is_only_for_the_outline_that_was_asked_about(client, operating):
 
     thread = threading.Thread(target=somebody_clicks, daemon=True)
     thread.start()
-    assert shown(ask(client, "確定して")).startswith("輪郭が変わったから、確定していないのだ。")
+    assert shown(ask(client, "確定して")).startswith("画面の内容が変わったから、実行していないのだ。")
     thread.join()
     assert late == [{"accepted": False}] and logged()[-1]["result"] == "changed"
+
+
+@pytest.mark.parametrize(("words", "command", "action"), [("撮影して", "take_picture", "capture"), ("保存して", "save_project", "save")])
+def test_a_late_yes_does_nothing_when_somebody_was_faster(client, operating, words, command, action):
+    """She asks whether to capture, somebody presses 撮影, and then comes the はい."""
+    screen(client, about={"capture": "p1/1", "save": "p1"})
+    late = []
+
+    def somebody_presses_the_button():
+        card = until(lambda: client_card(client))
+        screen(client, about={"capture": "p1/1", "save": "p1", "open_drawing": "other"})
+        assert client_card(client), "something else changed: the question stays"
+        screen(client, about={"capture": "p1/2", "save": "p2"})
+        late.append(client.post(f"/api/assistant/cards/{card['id']}/answer", json={"yes": True}).json())
+
+    thread = threading.Thread(target=somebody_presses_the_button, daemon=True)
+    thread.start()
+    events = ask(client, words)
+    thread.join()
+    assert {"type": "operated", "command": command, "result": "changed"} in events and late == [{"accepted": False}]
+    assert "answered" not in logged()[-1]
+
+
+def test_the_log_tells_how_it_was_answered(client, operating):
+    for how in ("pressed", "spoken", "typed"):
+        person = threading.Thread(target=lambda: client.post(f"/api/assistant/cards/{until(lambda: client_card(client))['id']}/answer", json={"yes": False, "how": how}), daemon=True)
+        person.start()
+        ask(client, "撮影して")
+        person.join()
+        assert (logged()[-1]["result"], logged()[-1]["answered"]) == ("declined", how)
 
 
 def test_she_never_proposes_to_accept_an_outline_by_herself():

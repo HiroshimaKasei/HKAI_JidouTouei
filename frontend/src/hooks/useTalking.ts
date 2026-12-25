@@ -197,7 +197,7 @@ export function useTalking(language: Language, talk: AssistantTalk, onWritten: (
         const still = latest.current.talk.card;
         if ((heard.yes !== true && heard.yes !== false) || still?.id !== card.id || answering.current === card.id) return;
         answering.current = card.id;
-        await latest.current.talk.answer(still, heard.yes).finally(() => { answering.current = ""; });
+        await latest.current.talk.answer(still, heard.yes, "spoken").finally(() => { answering.current = ""; });
         return;
       }
       if (now.current !== before || run !== asked.current || latest.current.talk.card) return;

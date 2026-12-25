@@ -39,6 +39,7 @@ class VoiceBody(BaseModel):
 
 class AnswerBody(BaseModel):
     yes: bool
+    how: Literal["pressed", "spoken", "typed"] = "pressed"  # for the log
 
 
 class FinishBody(BaseModel):
@@ -150,7 +151,7 @@ async def speak(body: SpeakBody, _token: str = Depends(require_operator_lock)) -
 @router.post("/cards/{card_id}/answer")
 def answer_card(card_id: str, body: AnswerBody, _token: str = Depends(require_operator_lock)) -> dict[str, bool]:
     """`accepted` false: the question is no longer open, so the page must not do anything."""
-    return {"accepted": app_state.assistant.answer(card_id, body.yes)}
+    return {"accepted": app_state.assistant.answer(card_id, body.yes, body.how)}
 
 
 @router.post("/cards/{card_id}/finish")

@@ -795,6 +795,7 @@ export type AssistantSetup = AssistantStatus & {
 export type AssistantScreen = {
   language: string; drawing: string; project_id: string; page: number; unsaved_changes: boolean; captured: boolean;
   outline_waits_for_a_person: boolean; outline_id: string; message: string;
+  about: Record<string, string>; // per action: what a question about it would be about now
   samples: { id: string; page: number; shown: boolean; selected: boolean; x: number; y: number; rotation_degrees: number; mirrored: boolean }[];
 };
 export type AssistantEvent =
@@ -824,7 +825,9 @@ export const cancelAssistantDownload = () => assistantPost<AssistantSetup>("down
 export const retryAssistant = () => assistantPost<AssistantStatus>("retry");
 export const stopAssistant = () => assistantPost<unknown>("stop");
 export const forgetAssistant = (conversation: string) => assistantPost<unknown>("forget", { conversation });
-export const answerAssistantCard = async (id: string, yes: boolean) => (await assistantPost<{ accepted: boolean }>(`cards/${id}/answer`, { yes })).accepted;
+export type AnsweredHow = "pressed" | "spoken" | "typed"; // for the log
+export const answerAssistantCard = async (id: string, yes: boolean, how: AnsweredHow = "pressed") =>
+  (await assistantPost<{ accepted: boolean }>(`cards/${id}/answer`, { yes, how })).accepted;
 export const finishAssistantCard = (id: string, ok: boolean, message: string) => assistantPost<unknown>(`cards/${id}/finish`, { ok, message: message.slice(0, 500) });
 
 // What the page sends by itself, without a click. It never takes the program over from a newer window: that one answers 423.

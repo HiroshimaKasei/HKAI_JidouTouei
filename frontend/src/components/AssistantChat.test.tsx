@@ -24,7 +24,7 @@ const own: AssistantCard = { id: "c1", command: "take_picture", agent: "あい-�
 
 const onButton = vi.fn();
 function Chat({ actions = {}, language = "en" }: { actions?: PageActions; language?: "ja" | "en" }) {
-  const talk = useAssistant(language, () => ({ language: "en", drawing: "", project_id: "", page: 1, unsaved_changes: false, captured: false, outline_waits_for_a_person: false, outline_id: "", message: "", samples: [] }), actions);
+  const talk = useAssistant(language, () => ({ language: "en", drawing: "", project_id: "", page: 1, unsaved_changes: false, captured: false, outline_waits_for_a_person: false, outline_id: "", about: {}, message: "", samples: [] }), actions);
   const talking = useTalking(language, talk, vi.fn());
   return <AssistantChat language={language} talk={talk} voice={talking} mood="idle" onClose={vi.fn()} onButton={onButton} onDrag={vi.fn()} />;
 }
