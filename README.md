@@ -139,9 +139,10 @@ Results are kept in `data/daily_check/history.jsonl`. Measured on synthetic piec
 
 ## Assistant and MCP
 
-**AI-chan** (from HKAI_AIKENSA, without its voice) answers questions about the program, saved inspections, drawings and today's daily check. When allowed, she captures, opens a drawing or a project, or saves, each time only after somebody presses はい on the screen. She cannot accept an outline, delete or change settings, and does not judge parts.
+**AI-chan** (from HKAI_AIKENSA, without its voice) answers questions about the program, saved inspections, drawings and today's daily check. When allowed, she captures, opens a drawing or a project, or saves, each time only after somebody presses はい on the screen. She cannot accept an outline, delete or change settings, and does not judge parts. Asked what this machine is, she introduces the AI自動投影機: who developed it, since when it runs and how it works (`backend/app/assistant/texts/manual.*.md`, first section).
 
 - Switch on in 設定 → あい-ちゃん: **ダウンロード** (once, 3.4 GB: llama.cpp from GitHub and Qwen3.5 4B from Hugging Face, checked by SHA-256), then **あい-ちゃんを使う** and save. Questions and pictures do not leave the PC.
+- **話し方**: like ずんだもん (〜のだ, the default) or polite (です・ます). Only the wording changes, in Japanese answers. It is text only: no voice and no picture of ずんだもん is used.
 - Needs an NVIDIA card with driver 551.61 or newer and about 3.4 GB of its memory. On an 8 GB card this fits beside Windows and SAM ViT-B, but not beside the AI-chan of HKAI_AIKENSA: switch on only one of them. While SAM works, she waits.
 
 **MCP** lets agents on this PC, such as Claude Code or Claude Desktop, look up the same things, and operate after はい if that is allowed too. What they read can go to the company behind the agent; pictures are not given out. Switch it on in 設定 → あい-ちゃん, then

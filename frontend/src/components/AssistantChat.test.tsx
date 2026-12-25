@@ -12,13 +12,13 @@ vi.mock("../api", () => ({
 }));
 
 const status = (patch: Partial<AssistantStatus> = {}): AssistantStatus =>
-  ({ enabled: true, operate: false, mcp: false, state: "ready", error: "", graphics: null, card: null, download: null, ...patch });
+  ({ enabled: true, operate: false, style: "noda", mcp: false, state: "ready", error: "", graphics: null, card: null, download: null, ...patch });
 const own: AssistantCard = { id: "c1", command: "take_picture", agent: "あい-ちゃん", own: true, text: { ja: "撮影しますか？", en: "Capture?" }, action: "capture", args: {}, left_s: 20, total_s: 20 };
 
 const onButton = vi.fn();
-function Chat({ actions = {} }: { actions?: PageActions }) {
-  const talk = useAssistant("en", () => ({ language: "en", drawing: "", project_id: "", page: 1, unsaved_changes: false, captured: false, outline_waits_for_a_person: false, message: "", samples: [] }), actions);
-  return <AssistantChat language="en" talk={talk} mood="idle" still onStill={vi.fn()} onClose={vi.fn()} onButton={onButton} onDrag={vi.fn()} />;
+function Chat({ actions = {}, language = "en" }: { actions?: PageActions; language?: "ja" | "en" }) {
+  const talk = useAssistant(language, () => ({ language: "en", drawing: "", project_id: "", page: 1, unsaved_changes: false, captured: false, outline_waits_for_a_person: false, message: "", samples: [] }), actions);
+  return <AssistantChat language={language} talk={talk} mood="idle" still onStill={vi.fn()} onClose={vi.fn()} onButton={onButton} onDrag={vi.fn()} />;
 }
 
 function answers(...events: AssistantEvent[]) {
@@ -55,6 +55,21 @@ describe("AssistantChat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load" }));
     expect(onButton).toHaveBeenCalledWith("projects");
     expect(vi.mocked(askAssistant).mock.calls[0][0]).toMatchObject({ question: "Which are saved?", language: "en" });
+  });
+
+  it("greets in the chosen style and offers to explain the machine", async () => {
+    answers({ type: "text", text: "この装置は「AI自動投影機」なのだ。" }, { type: "done", empty: false, held_back: 0 });
+    const { unmount } = render(<Chat language="ja" />);
+    expect(await screen.findByText(/^こんにちはなのだ！/)).toBeInTheDocument();
+    const example = screen.getByRole("button", { name: "この装置は何？" });
+    await waitFor(() => expect(example).toBeEnabled());
+    fireEvent.click(example);
+    expect(await screen.findByText("この装置は「AI自動投影機」なのだ。")).toBeInTheDocument();
+    unmount();
+    vi.mocked(getAssistantStatus).mockResolvedValue(status({ style: "polite" }));
+    vi.mocked(reportScreen).mockResolvedValue(status({ style: "polite" }));
+    render(<Chat language="ja" />);
+    expect(await screen.findByText(/^こんにちは。/)).toBeInTheDocument();
   });
 
   it("does not send with the Enter that confirms Japanese input", async () => {

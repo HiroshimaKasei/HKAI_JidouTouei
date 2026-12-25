@@ -41,7 +41,7 @@ class ForgetBody(BaseModel):
 def _status() -> dict[str, Any]:
     assistant, settings = app_state.assistant, app_state.settings_service.get()
     return {
-        "enabled": settings.assistant_enabled, "operate": settings.assistant_operate, "mcp": settings.mcp_enabled,
+        "enabled": settings.assistant_enabled, "operate": settings.assistant_operate, "style": settings.assistant_style, "mcp": settings.mcp_enabled,
         "state": assistant.local.state, "error": assistant.local.error,
         "graphics": assistant.graphics(), "card": assistant.card(), "download": assistant.local.download.status(),
     }

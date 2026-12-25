@@ -39,6 +39,7 @@ class SettingsUpdate(BaseModel):
     auto_update: bool | None = None
     assistant_enabled: bool | None = None
     assistant_operate: bool | None = None
+    assistant_style: str | None = None
     mcp_enabled: bool | None = None
     mcp_operate: bool | None = None
     daily_size_mm: float | None = None

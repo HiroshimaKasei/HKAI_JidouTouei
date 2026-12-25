@@ -31,6 +31,7 @@ const STEP = 18; // px between the points looked at: less than a line of text
 const STAY_MS = { min: 9000, max: 18000 };
 const NAP_MS = 6000; // at the start she sleeps this long
 const DOZE_MS = 10 * 60 * 1000; // nobody touched the PC this long: she flies home and sleeps
+const ALONE_MS = 3 * 60 * 1000; // nobody touched the PC this long: she eats, once each time she is alone
 const ACT_MS = { min: 25000, max: 70000 }; // between two animations
 const ROOM = 70; // px around her free of the pictures before she plays an animation
 const WINDOW_MIN = { w: 320, h: 360 };
@@ -38,6 +39,8 @@ const KEY = { window: "hkai-aichan-window", still: "hkai-aichan-still", place: "
 const byId = (id: string) => ACTIONS.find((action) => action.id === id) as Action;
 const WAKE = byId("wake");
 const CHANGE = byId("change");
+const MEAL = byId("okonomiyaki");
+const CAUGHT = byId("surprise");
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -174,8 +177,8 @@ function Roaming({ mood, still, label, onClick }: { mood: Mood; still: boolean; 
   // Asleep (the start, or nobody at the PC): at home; else where she was.
   const [at, setAt] = useState<Point>(() => (getLook().phase === "awake" ? inside(load<Point>(KEY.place, home()), SIZE, HEIGHT) : home()));
   const [act, setAct] = useState<Action | null>(null);
-  const acting = useRef(false);
-  acting.current = Boolean(act);
+  const acting = useRef<Action | null>(null);
+  acting.current = act;
   const [flyMs, setFlyMs] = useState(0);
   const [gone, setGone] = useState(false); // for a moment: she changes her place without flying
   const [lean, setLean] = useState(0); // degrees: she bends into the direction she flies to
@@ -187,6 +190,7 @@ function Roaming({ mood, still, label, onClick }: { mood: Mood; still: boolean; 
   const next = useRef(0);
   const nextAct = useRef(Date.now() + 15000);
   const lastSeen = useRef(Date.now()); // somebody moved the mouse or typed
+  const ate = useRef(0); // the lastSeen of her last meal
   const timers = useRef(new Set<number>());
   const eye = useEye();
   const stop = mood === "wait";
@@ -242,12 +246,13 @@ function Roaming({ mood, still, label, onClick }: { mood: Mood; still: boolean; 
     if (getLook().phase === "wake") setLook({ phase: "awake", woke: true });
     const seen = (event: Event) => {
       lastSeen.current = Date.now();
-      if (event instanceof PointerEvent) mouse.current = { x: event.clientX, y: event.clientY };
+      if (acting.current === MEAL) play(CAUGHT); // somebody came: the plate is gone at once
+      if (event instanceof MouseEvent) mouse.current = { x: event.clientX, y: event.clientY };
     };
     const names = ["pointermove", "pointerdown", "keydown"] as const;
     for (const name of names) window.addEventListener(name, seen, { passive: true, capture: true });
     return () => names.forEach((name) => window.removeEventListener(name, seen, { capture: true }));
-  }, []);
+  }, [play]);
   useEffect(() => {
     if (look.phase !== "nap" || stop || mood === "sleep") return;
     const since = Date.now();
@@ -275,6 +280,10 @@ function Roaming({ mood, still, label, onClick }: { mood: Mood; still: boolean; 
       } else if (outfitDue()) {
         play(CHANGE);
         later(() => changeOutfit(), CHANGE.ms * 0.45);
+      } else if (!still && Date.now() - lastSeen.current > ALONE_MS && ate.current !== lastSeen.current && roomAround(here.current)) {
+        ate.current = lastSeen.current;
+        nextAct.current = Date.now() + MEAL.ms + ACT_MS.min;
+        play(MEAL);
       } else if (!still && Date.now() >= nextAct.current && roomAround(here.current)) {
         nextAct.current = Date.now() + ACT_MS.min + Math.random() * (ACT_MS.max - ACT_MS.min);
         play(pickAction(ACTIONS, new Date()));

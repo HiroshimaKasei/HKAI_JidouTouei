@@ -142,7 +142,7 @@ function settingsInfo(overrides: { drawingsConfigured?: boolean; selection?: "bo
     settings: {
       drawings_dir: configured ? "D:\\drawings" : "", export_dir: "", export_result_pdf: true, export_archive: true,
       drawing_selection: overrides.selection ?? "both", sam_model: "sam_vit_b", sam_device: "auto",
-      auto_outline: overrides.autoOutline ?? false, auto_update: true, assistant_enabled: false, assistant_operate: false, mcp_enabled: false, mcp_operate: false, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: overrides.drive ? "google" : "local",
+      auto_outline: overrides.autoOutline ?? false, auto_update: true, assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, daily_size_mm: 10, daily_other_mm: 9, daily_tolerance_mm: 0.1, daily_area: [], drawing_source: overrides.drive ? "google" : "local",
       google_drawings_folder: "", google_drawings_path: "", google_export_folder: "", google_export_path: "",
     },
     folders: {

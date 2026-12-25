@@ -94,7 +94,7 @@ _PLAIN_ORDER = re.compile(
 # asked for in the form of an order, but looking it up is all there is to do
 _LOOK = re.compile(r"(?:探|さが|捜)して|調べて|しらべて|教えて|おしえて|見せて|みせて|確認して|確かめて", re.I)
 # "it was done", as an answer to an order
-_CLAIM = re.compile(r"(?:しました|ました|完了です)|\b(?:has|have|was|were|is now|i've|i)\b.{0,30}\b(?:opened|saved|captured|taken|done|started)\b", re.I | re.S)
+_CLAIM = re.compile(r"(?:しました|ました|完了です|完了なのだ|(?<!なかっ)[ただ]のだ)|\b(?:has|have|was|were|is now|i've|i)\b.{0,30}\b(?:opened|saved|captured|taken|done|started)\b", re.I | re.S)
 _NAMED = {"open_drawing": "drawing", "open_project": "project"}
 
 
@@ -128,8 +128,8 @@ DO_IT = "(That was an order and you called no tool: nothing was done. Call the t
 _STUCK = re.compile(r"(.{1,40}?)\1{7,}$", re.S)
 # the offer of help it would put under every answer
 _OFFER = re.compile(
-    r"^\s*(?:また|他に|ほかに)?(?:も)?何か(?:他に|ほかに)?.{0,12}(?:お手伝い|お困り|ご質問|分からないこと|わからないこと)"
-    r".{0,12}(?:あれば|ありましたら).{0,12}(?:おっしゃって|聞いて|お声|お尋ね|お知らせ|教えて).{0,10}[！!。]\s*$"
+    r"^\s*(?!.*(?:担当|責任))(?:また|他に|ほかに)?(?:も)?何か(?:他に|ほかに)?.{0,12}(?:お手伝い|お困り|困ったこと|ご質問|分からないこと|わからないこと)"
+    r".{0,12}(?:あれば|あったら|ありましたら).{0,12}(?:おっしゃって|聞いて|お声|お尋ね|お知らせ|教えて).{0,10}[！!。]\s*$"
     r"|^\s*(?:(?:他に|ほかに)?(?:も)?何か(?:他に|ほかに)?.{0,12}(?:お手伝い|お困り|ご質問).{0,24}"
     r"|(?:is there )?any(?:thing| part)\b.{0,70}(?:help|know|like|check)\b.{0,60})[?？。]\s*$", re.I | re.S)
 # a look-up the model wrote as text instead of asking for it
@@ -137,13 +137,22 @@ _MARKUP = re.compile(r"</?(?:tool_call|tool_response|function|parameter|think)\b
 
 # when nothing was done the program says so, not the model
 _NOT_DONE = {
-    "declined": {"ja": "分かりました。実行しません。", "en": "All right, I will not do it."},
-    "expired": {"ja": "返事がなかったので、実行していません。", "en": "Nobody answered, so nothing was done."},
-    "pending": {"ja": "ほかの質問が画面に出ています。それに答えてから、もう一度言ってください。",
+    "declined": {"noda": "分かったのだ。実行しないのだ。", "ja": "分かりました。実行しません。", "en": "All right, I will not do it."},
+    "expired": {"noda": "返事がなかったから、実行していないのだ。", "ja": "返事がなかったので、実行していません。", "en": "Nobody answered, so nothing was done."},
+    "pending": {"noda": "ほかの質問が画面に出ているのだ。それに答えてから、もう一度言ってほしいのだ。",
+                "ja": "ほかの質問が画面に出ています。それに答えてから、もう一度言ってください。",
                 "en": "Another question is open on the screen. Answer it first, then tell me again."},
-    "claimed": {"ja": "すみません、まだ実行していません。もう一度はっきり言ってください。", "en": "Sorry, nothing was done yet. Please tell me once more."},
-    "off": {"ja": "実行していません。", "en": "It was not done."},
+    "claimed": {"noda": "ごめんなのだ、まだ実行していないのだ。もう一度はっきり言ってほしいのだ。",
+                "ja": "すみません、まだ実行していません。もう一度はっきり言ってください。", "en": "Sorry, nothing was done yet. Please tell me once more."},
+    "off": {"noda": "実行していないのだ。", "ja": "実行していません。", "en": "It was not done."},
 }
+
+
+def _own_words(code: str, language: str, style: str) -> str:
+    words = _NOT_DONE.get(code, _NOT_DONE["off"])
+    return words["noda" if (language, style) == ("ja", "noda") else language]
+
+
 _OVER = ("declined", "expired", "stopped", "off", "pending", "no_screen")
 _WEEKDAYS = {"ja": ("月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日"),
              "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")}
@@ -151,7 +160,7 @@ _WEEKDAYS = {"ja": ("月曜日", "火曜日", "水曜日", "木曜日", "金曜�
 
 @dataclass
 class Conversation:
-    language: str
+    manner: tuple[str, str]  # language and way of talking
     # one list of messages per question: the last one with its look-ups, the older ones only question and answer
     turns: list[list[dict[str, Any]]] = field(default_factory=list)
     questions: list[str] = field(default_factory=list)
@@ -195,10 +204,10 @@ class Chat:
             "message_at_the_bottom": screen.get("message") or None,
         }
 
-    def _talk(self, key: str, language: str) -> Conversation:
+    def _talk(self, key: str, manner: tuple[str, str]) -> Conversation:
         talk = self._talks.get(key)
-        if talk is None or talk.language != language:  # another language = other instructions: starts again
-            talk = self._talks[key] = Conversation(language)
+        if talk is None or talk.manner != manner:  # other instructions: starts again, or it copies its old answers
+            talk = self._talks[key] = Conversation(manner)
         talk.used = time.monotonic()
         while len(self._talks) > MAX_CONVERSATIONS:
             del self._talks[min(self._talks, key=lambda k: self._talks[k].used)]
@@ -207,17 +216,17 @@ class Chat:
     def forget(self, key: str) -> None:
         self._talks.pop(key, None)
 
-    def read_instructions(self, server: LlamaServer, language: str, operate: bool, stop: threading.Event) -> None:
+    def read_instructions(self, server: LlamaServer, language: str, operate: bool, style: str, stop: threading.Event) -> None:
         """Read the manual once, so the first question is as quick as the others."""
-        body = [{"role": "system", "content": texts.prompt(language, operate).system}, {"role": "user", "content": "."}]
+        body = [{"role": "system", "content": texts.prompt(language, operate, style).system}, {"role": "user", "content": "."}]
         for _ in server.ask(body, Answer(), stop, definitions(operate), max_tokens=1):
             pass
 
-    def ask(self, server: LlamaServer, key: str, question: str, language: str, operate: bool, run: Run, emit: Emit,
+    def ask(self, server: LlamaServer, key: str, question: str, language: str, operate: bool, style: str, run: Run, emit: Emit,
             stop: threading.Event) -> dict[str, Any]:
         """Answers one question; everything to show goes through ``emit``."""
         started = time.monotonic()
-        prompt, talk, tools = texts.prompt(language, operate), self._talk(key, language), definitions(operate)
+        prompt, talk, tools = texts.prompt(language, operate, style), self._talk(key, (language, style)), definitions(operate)
         rounds = ROUNDS_OPERATE if operate else ROUNDS
         ops = _Operations(question, "\n".join([*talk.questions, question]), run, emit) if operate else None
         state = json.dumps(self.state(language), ensure_ascii=False)
@@ -254,7 +263,7 @@ class Chat:
                     continue
                 if idle and order and _CLAIM.search(show.text()):
                     log.info("answer held back: it says that something was done")
-                    show.say(_NOT_DONE["claimed"][language])
+                    show.say(_own_words("claimed", language, style))
                 show.release()
                 if last or (not out.calls and show.text()):
                     break
@@ -279,7 +288,7 @@ class Chat:
                 if stop.is_set():
                     raise Stopped("stopped")
                 if ops is not None and ops.over:  # いいえ: nothing more to say, and no second attempt
-                    show.say(_NOT_DONE.get(ops.over, _NOT_DONE["off"])[language])
+                    show.say(_own_words(ops.over, language, style))
                     break
         finally:
             shown = show.text()

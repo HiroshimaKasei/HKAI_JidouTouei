@@ -31,7 +31,7 @@ MAX_SESSIONS = 32
 _HOSTS = ["127.0.0.1:*", "localhost:*", "[::1]:*", "127.0.0.1", "localhost", "[::1]"]
 
 INSTRUCTIONS = """\
-AI自動投影 lays the outline of a product cross-section, taken with a camera, over its drawing PDF so that a person can
+AI自動投影 is the program of the AI自動投影機, an AI-assisted projection machine (get_manual tells more). It lays the outline of a product cross-section, taken with a camera, over its drawing PDF so that a person can
 compare them. These commands read its state and, when switched on, operate it. Operating commands open a question on its
 screen; a person there answers はい / いいえ within 20 seconds. If a command answers "not done", nothing happened: say so, and
 do not repeat it unless the person asks. Never guess a drawing or an inspection: when several match, ask which one.

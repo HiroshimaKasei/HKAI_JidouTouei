@@ -71,7 +71,8 @@ export function AssistantChat({ language, talk, mood, still, onStill, onClose, o
     }
   }
 
-  const examples: TranslationKey[] = status?.operate ? ["aiExample1", "aiExample2", "aiExampleOperate"] : ["aiExample1", "aiExample2", "aiExample3"];
+  const examples: TranslationKey[] = ["aiExampleMachine", "aiExample1", "aiExample2", status?.operate ? "aiExampleOperate" : "aiExample3"];
+  const hello: TranslationKey = status?.style === "polite" ? (status.operate ? "aiHelloOperate" : "aiHello") : status?.operate ? "aiHelloOperateNoda" : "aiHelloNoda";
   return (
     <div className="assistant-chat" onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) onClose(); }}>
       <div className="aichan-bar" onPointerDown={onDrag}>
@@ -89,7 +90,7 @@ export function AssistantChat({ language, talk, mood, still, onStill, onClose, o
       }}>
         {!turns.length ? (
           <>
-            <p>{t(status?.operate ? "aiHelloOperate" : "aiHello")}</p>
+            <p>{t(hello)}</p>
             {examples.map((key) => <button type="button" key={key} disabled={!ready} onClick={() => send(t(key))}>{t(key)}</button>)}
           </>
         ) : null}

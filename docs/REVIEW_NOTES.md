@@ -78,7 +78,7 @@ These notes distinguish software checks from factory-PC qualification. Operator 
 ## AI-chan, GPU memory and MCP (added)
 
 - The character, conversation and process handling were taken over from HKAI_AIKENSA with its agent's explanations; the voice was left out.
-- **The real language model has not been run in this program.** All checks used a stand-in that speaks the same protocol. To do on a PC with a graphics card: download, start time, memory beside SAM ViT-B on 8 GB, and the quality of Japanese answers about this program's manual.
+- **The real language model has not been run in this program.** All checks used a stand-in that speaks the same protocol. To do on a PC with a graphics card: download, start time, memory beside SAM ViT-B on 8 GB, and the quality of Japanese answers about this program's manual. The ずんだもん style (〜のだ) is an instruction with examples: how well a model of this size keeps to it, and whether the rules are followed as well as in です・ます, is not known yet. If not, choose です・ます in the settings.
 - Estimated need 3.1 to 3.4 GB; SAM ViT-B needs at most 2.9 GB (measured on an RTX 5060). With about 0.7 GB used by Windows both fit on 8 GB. SAM ViT-L and ViT-H need more and were not measured. Two assistants (this program and HKAI_AIKENSA) do not fit.
 - MCP is off by default and answers this PC only. It has no key of its own: any program of this Windows user can read inspections through it while it is on. Operating always needs a person at the screen.
 

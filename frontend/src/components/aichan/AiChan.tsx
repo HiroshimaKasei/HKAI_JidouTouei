@@ -1,7 +1,7 @@
 // あい-ちゃん, the face of the AI assistant: an original character made from the HIROSHIMA KASEI symbol. Its two arcs and
 // its point are her hair, its swallow tails end her dress (she has no feet, she floats). One big eye: the AIKENSA iris.
 // Pure SVG + CSS (aichan.css): nothing is loaded, and every movement stops while SAM works.
-// She, her outfits and her animations are taken over from HKAI_AIKENSA unchanged (frontend/src/components/aichan).
+// She, her outfits and her animations are taken over from HKAI_AIKENSA (frontend/src/components/aichan); only the okonomiyaki is new.
 // Her outfits (60), animations (60) and the days with an outfit of their own are in ./aichan/.
 import "./aichan.css";
 
@@ -10,7 +10,7 @@ import { type CSSProperties, type Ref, useId } from "react";
 import type { Action } from "./actions";
 import type { Outfit } from "./outfits";
 import { OUTFITS } from "./outfits";
-import { Cape, DRESS_PATH, DressExtras, FaceShape, FxLayer, HatShape, ItemShape, PatternDef, Scarf, star } from "./parts";
+import { Cape, DRESS_PATH, DressExtras, FaceShape, FxLayer, HatShape, ItemShape, Okonomiyaki, PatternDef, Scarf, star } from "./parts";
 
 /** listen = not used here (HKAI_AIKENSA has a talking mode); think / talk = while she answers; wait = SAM works; sleep = she
  * cannot answer now. */
@@ -165,7 +165,8 @@ export function AiChan({ size = 100, mood = "idle", eye, outfit = USUAL, action 
               <ellipse cx="60" cy="96.2" rx="6" ry="3.2" fill="#FF8FA3" />
             </g>
             {/* in her hand: it moves with her right arm, drawn over her face */}
-            {o.hold && (
+            {a?.food ? <Okonomiyaki /> : null}
+            {o.hold && !a?.food && (
               <g className="aichan-armR">
                 <g transform="translate(90 95)">
                   <ItemShape item={o.hold} />

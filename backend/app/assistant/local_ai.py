@@ -145,7 +145,8 @@ class LocalAi:
             server.start(cancel)
             chat = Chat(lambda: self.assistant.screen.model_dump() if self.assistant.screen else None)
             language = self.assistant.screen.language if self.assistant.screen else "ja"
-            chat.read_instructions(server, language, self.assistant.settings().assistant_operate, cancel)
+            settings = self.assistant.settings()
+            chat.read_instructions(server, language, settings.assistant_operate, settings.assistant_style, cancel)
             after = self.assistant.gpu.memory()
             with self._lock:
                 if cancel.is_set():
@@ -246,7 +247,8 @@ class LocalAi:
             raise Refused("busy")
         events: queue.Queue[dict[str, Any]] = queue.Queue()
         stop = self._stop = threading.Event()
-        operate = self.assistant.settings().assistant_operate
+        settings = self.assistant.settings()
+        operate, style = settings.assistant_operate, settings.assistant_style
         caller = Caller(NAME, frozenset({"R", "O"} if operate else {"R"}), own=True)
 
         def run(name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -254,7 +256,7 @@ class LocalAi:
 
         def work() -> None:
             try:
-                events.put({"type": "done", **chat.ask(server, conversation, question, language, operate, run, events.put, stop)})
+                events.put({"type": "done", **chat.ask(server, conversation, question, language, operate, style, run, events.put, stop)})
             except Stopped:
                 events.put({"type": "stopped"})
             except LlamaError as exc:

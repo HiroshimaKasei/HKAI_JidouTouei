@@ -19,6 +19,7 @@ RULES: list[tuple[str, tuple[list[str], list[tuple[str, dict[str, Any]]], float]
     ("検査をさがして", (["調べますね。"], [("search_projects", {"text": "828387"})], 0)),
     ("うそ", (["検査は 91", "73 件です。", "一覧を見てください。"], [], 0)),
     ("したふり", (["保存しました。"], [], 0)),
+    ("のだふり", (["保存したのだ！"], [], 0)),
     ("こわれて", (["むかし、", *["カメラ、"] * 300], [], 0.01)),
     ("画面をひらく", (["設定の画面です。"], [("show_button", {"page": "settings"})], 0)),
     ("撮影のやり方", ([], [("take_picture", {})], 0)),
@@ -41,8 +42,9 @@ def answer(body: dict[str, Any]) -> tuple[list[str], list[tuple[str, dict[str, A
         found = json.loads(data).get("found") if data.startswith("{") else None
         return ["どうぞ。" if found is None else f"{found} 件あります。"], [], 0
     question = last["content"].partition("<question>")[2].partition("</question>")[0] or last["content"]
-    if "したふり" in body["messages"][-3 if len(body["messages"]) > 3 else -1]["content"]:
-        return ["保存しました。"], [], 0
+    before = body["messages"][-3 if len(body["messages"]) > 3 else -1]["content"]
+    if "したふり" in before or "のだふり" in before:
+        return ["保存しました。" if "したふり" in before else "保存したのだ！"], [], 0
     return next((out for words, out in RULES if words in question), (["わかりました。"], [], 0))
 
 

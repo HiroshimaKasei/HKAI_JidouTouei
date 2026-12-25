@@ -414,6 +414,8 @@ async function apiError(res: Response): Promise<ApiError> {
 
 export type DrawingSelection = "both" | "folder" | "upload";
 export type SamDevice = "auto" | "cpu" | "cuda";
+// How she talks in Japanese: like ずんだもん (〜のだ), or です・ます.
+export type AssistantStyle = "noda" | "polite";
 
 export type SettingsValues = {
   drawings_dir: string;
@@ -427,6 +429,7 @@ export type SettingsValues = {
   auto_update: boolean;
   assistant_enabled: boolean;
   assistant_operate: boolean;
+  assistant_style: AssistantStyle;
   mcp_enabled: boolean;
   mcp_operate: boolean;
   daily_size_mm: number;
@@ -764,7 +767,7 @@ export type AssistantCard = {
   action: string; args: Record<string, unknown>; left_s: number; total_s: number;
 };
 export type AssistantStatus = {
-  enabled: boolean; operate: boolean; mcp: boolean; state: "off" | "starting" | "ready" | "error"; error: string;
+  enabled: boolean; operate: boolean; style: AssistantStyle; mcp: boolean; state: "off" | "starting" | "ready" | "error"; error: string;
   graphics: Graphics | null; card: AssistantCard | null; download: ModelDownload | null;
 };
 export type AssistantSetup = AssistantStatus & {

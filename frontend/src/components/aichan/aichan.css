@@ -111,10 +111,16 @@
 
 .aichan[data-mouth] .aichan-smile { display: none; }
 .aichan[data-mouth="grin"] .aichan-grin { display: inline; }
-.aichan[data-mouth="open"] .aichan-mouth, .aichan[data-mouth="yawn"] .aichan-mouth { display: inline; transform-origin: center; }
+.aichan[data-mouth="open"] .aichan-mouth, .aichan[data-mouth="yawn"] .aichan-mouth, .aichan[data-mouth="eat"] .aichan-mouth { display: inline; transform-origin: center; }
 .aichan[data-mouth="open"] .aichan-mouth { transform: scale(0.75, 0.7); }
 .aichan[data-mouth="yawn"] .aichan-mouth { animation: mouth-yawn var(--act-ms) ease-in-out both; }
 .aichan[data-mouth="open"] .aichan-eye, .aichan[data-mouth="yawn"] .aichan-eye { translate: 0 -6px; }
+
+/* okonomiyaki: three bites, and it gets smaller */
+.aichan[data-mouth="eat"] .aichan-mouth { animation: mouth-eat var(--act-ms) linear both; }
+.aichan-food { animation: food-plate var(--act-ms) ease-out both; }
+.aichan-stack { transform-origin: 50% 100%; animation: food-stack var(--act-ms) linear both; }
+.aichan-bite { transform-origin: center; animation: food-bite var(--act-ms) ease-in both; }
 
 /* what flies around her: --fx-ms long, each one a little later */
 .aichan-fx .fx-i { transform-origin: center; animation: none calc(var(--fx-ms) * 0.72ms) ease-out both; }
@@ -179,6 +185,17 @@
 @keyframes eye-wink { 0%, 20%, 65%, 100% { transform: scaleY(0); } 32%, 52% { transform: scaleY(1); } }
 @keyframes eye-wake { 0%, 45% { transform: scaleY(1); } 52% { transform: scaleY(0.3); } 58% { transform: scaleY(1); } 70%, 100% { transform: scaleY(0); } }
 @keyframes mouth-yawn { 0% { transform: scale(0.2, 0.1); } 15%, 35% { transform: scale(1, 1.15); } 45%, 100% { transform: scale(0); } }
+@keyframes mouth-eat {
+  0%, 14%, 40%, 66% { transform: scale(0.45, 0.12); } 19%, 45%, 71% { transform: scale(0.95, 0.9); }
+  23%, 29%, 35%, 49%, 55%, 61%, 75%, 81%, 87%, 100% { transform: scale(0.5, 0.12); } 26%, 32%, 52%, 58%, 78%, 84% { transform: scale(0.62, 0.42); }
+}
+@keyframes food-plate { 0% { opacity: 0; transform: translateY(14px); } 7%, 93% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(14px); } }
+@keyframes food-stack { 0%, 12% { transform: none; } 14%, 38% { transform: scale(0.84, 0.94); } 40%, 64% { transform: scale(0.64, 0.86); } 66%, 100% { transform: scale(0.42, 0.74); } }
+@keyframes food-bite {
+  0%, 11% { opacity: 0; transform: none; } 12% { opacity: 1; transform: none; } 20% { opacity: 1; transform: translateY(-16px) scale(0.8); } 21%, 37% { opacity: 0; transform: translateY(-16px) scale(0.4); }
+  37.1% { opacity: 0; transform: none; } 38% { opacity: 1; transform: none; } 46% { opacity: 1; transform: translateY(-16px) scale(0.8); } 47%, 63% { opacity: 0; transform: translateY(-16px) scale(0.4); }
+  63.1% { opacity: 0; transform: none; } 64% { opacity: 1; transform: none; } 72% { opacity: 1; transform: translateY(-16px) scale(0.8); } 73%, 100% { opacity: 0; transform: translateY(-16px) scale(0.4); }
+}
 @keyframes fx-rise { 0% { opacity: 0; transform: translateY(6px) scale(0.4); } 15% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translate(var(--dx), -56px) scale(0.9); } }
 @keyframes fx-fall { 0% { opacity: 0; transform: none; } 10%, 85% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--r)); } }
 @keyframes fx-burst { 0% { opacity: 0; transform: scale(0.3); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--r)) scale(1.1); } }

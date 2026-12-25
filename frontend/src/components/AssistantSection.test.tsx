@@ -11,11 +11,11 @@ vi.mock("../api", () => ({
 
 const graphics = { name: "NVIDIA GeForce RTX 4060", driver: "581.57", total_gb: 8, used_gb: 1.5, free_gb: 6.5, assistant_gb: null, sam_gb: 0 };
 const setup = (patch: Partial<AssistantSetup> = {}): AssistantSetup => ({
-  enabled: false, operate: false, mcp: false, state: "off", error: "", graphics, card: null, download: null,
+  enabled: false, operate: false, style: "noda", mcp: false, state: "off", error: "", graphics, card: null, download: null,
   model: "Qwen3.5 4B", license: "Apache-2.0", problem: "", oldest_driver: "551.61", installed: false, download_bytes: 3_395_961_674, needs_gb: 3.4, ...patch,
 });
 const values = (patch: Partial<SettingsValues> = {}) =>
-  ({ assistant_enabled: false, assistant_operate: false, mcp_enabled: false, mcp_operate: false, ...patch }) as SettingsValues;
+  ({ assistant_enabled: false, assistant_operate: false, assistant_style: "noda", mcp_enabled: false, mcp_operate: false, ...patch }) as SettingsValues;
 
 describe("AssistantSection", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -49,7 +49,10 @@ describe("AssistantSection", () => {
     expect(screen.queryByText(MCP_COMMAND)).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: "Use Ai-chan" }));
     expect(onChange).toHaveBeenCalledWith({ assistant_enabled: true });
+    expect(screen.getByRole("combobox", { name: "Way of talking (Japanese)" })).toBeDisabled();
     rerender(<AssistantSection language="en" form={values({ mcp_enabled: true, assistant_enabled: true })} saved={values()} onChange={onChange} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Way of talking (Japanese)" }), { target: { value: "polite" } });
+    expect(onChange).toHaveBeenCalledWith({ assistant_style: "polite" });
     expect(screen.getByText(MCP_COMMAND)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Agents may be asked to operate too" }));
     expect(onChange).toHaveBeenCalledWith({ mcp_operate: true });

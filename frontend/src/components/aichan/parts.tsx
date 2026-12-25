@@ -822,6 +822,38 @@ export function ItemShape({ item }: { item: Item }) {
   }
 }
 
+// ---------------------------------------------------------------- her meal
+/** Hiroshima style: crepe, cabbage, noodles, pork and egg in layers, with sauce and green seaweed. Three bites go to her mouth. */
+export function Okonomiyaki() {
+  const layers: [string, number][] = [["#F3DDA8", 0], ["#CFE39A", -3], ["#E0A95A", -6], ["#F0A79B", -8.6], ["#FFD85C", -10.6]];
+  return (
+    <g className="aichan-food" strokeLinejoin="round" strokeLinecap="round">
+      <ellipse cx={60} cy={121} rx={27} ry={6} fill="#fff" stroke="#8FA3B5" strokeWidth={1.2} />
+      <ellipse cx={60} cy={120} rx={20} ry={3.6} fill="#E4ECF3" stroke="none" />
+      {/* flat and wide */}
+      <g transform="translate(60 121) scale(1.18 .76) translate(-60 -121)">
+        <g className="aichan-stack">
+          {layers.map(([color, y]) => (
+            <path key={color} d={`M41 ${115 + y}V${119 + y}C41 ${125 + y} 79 ${125 + y} 79 ${119 + y}V${115 + y}Z`} fill={color} stroke="#8A5A20" strokeWidth={0.5} />
+          ))}
+          <path d="M42 112.5q2.5 3 5 1t5 2 5 0 5 1 5-2 5 0 5-2" fill="none" stroke="#A86F26" strokeWidth={0.8} />
+          <ellipse cx={60} cy={104} rx={19.5} ry={5.6} fill="#5B2412" stroke="#3B1408" strokeWidth={0.8} />
+          <path d="M46 103C50 100.5 56 100 61 100.2" fill="none" stroke="#A65A38" strokeWidth={1.2} />
+          {[[50, 105], [55, 102.5], [60, 106], [64, 103], [69, 105.5], [73, 103.2], [58, 104], [67, 101.8]].map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r={0.95} fill="#4FA83D" stroke="none" />
+          ))}
+        </g>
+        <g className="aichan-bite">
+          <path d="M54 101H66V106H54Z" fill="#FFD85C" stroke="#8A5A20" strokeWidth={0.6} />
+          <path d="M53.5 98.5H66.5V102H53.5Z" fill="#5B2412" stroke="#3B1408" strokeWidth={0.6} />
+          <circle cx={58} cy={100} r={0.9} fill="#4FA83D" stroke="none" />
+          <circle cx={62.5} cy={100.6} r={0.9} fill="#4FA83D" stroke="none" />
+        </g>
+      </g>
+    </g>
+  );
+}
+
 // ---------------------------------------------------------------- what flies around her during an animation
 type Motion = "rise" | "fall" | "burst" | "twinkle" | "pop" | "swim" | "show";
 interface FxSpec {

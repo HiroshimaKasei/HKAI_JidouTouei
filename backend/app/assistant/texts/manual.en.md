@@ -1,3 +1,9 @@
+# About this machine
+This machine (equipment, setsubi) is called "AI自動投影機". It is an AI-assisted projection machine, for comparing the shape of a part with its projection drawing.
+It was developed by 設計・技術課 (Design and Engineering Section) of 広島化成 (Hiroshima Kasei) and started operation on Christmas, 25 December 2026.
+How it works: first, the camera attached on top captures an image of the part. Then a segmentation AI (SAM) takes the shape of the part's shadow out of the image and makes an outline of it. Finally, this outline is laid over the projection drawing (the drawing PDF) and compared with it. Whether they match is decided by a person looking at the screen.
+"AI自動投影" is the name of the program that runs this machine.
+
 # The screen
 The tabs at the top are "Inspection", "Daily check" and "Settings". An open inspection stays as it is while another tab is open.
 "Inspection" has the camera on the left, the drawing in the middle, the inspector on the right. On a narrow screen, "Open Inspector" at the top shows the right panel. At the top right: light / dark and language. The bottom line shows the present state, the state of SAM and the GPU memory.

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { ApiError, cancelAssistantDownload, downloadAssistant, getAssistantSetup, retryAssistant, type AssistantSetup, type SettingsValues } from "../api";
+import { ApiError, cancelAssistantDownload, downloadAssistant, getAssistantSetup, retryAssistant, type AssistantSetup, type AssistantStyle, type SettingsValues } from "../api";
 import { assistantProblem } from "../assistantText";
 import { translate, type Language, type TranslationKey } from "../i18n";
 import { AiChan } from "./aichan/AiChan";
@@ -103,6 +103,15 @@ export function AssistantSection({ language, form, saved, onChange }: Props) {
       {choice("assistant_enabled", "aiEnable", "aiEnableHelp")}
       {model()}
       {choice("assistant_operate", "aiOperate", "aiOperateHelp", !form.assistant_enabled)}
+      <div className="settings-field">
+        <label className="settings-label" htmlFor="settings-assistant-style">{t("aiStyle")}</label>
+        <select id="settings-assistant-style" value={form.assistant_style} disabled={!form.assistant_enabled} aria-describedby="settings-assistant-style-help"
+          onChange={(event) => onChange({ assistant_style: event.target.value as AssistantStyle })}>
+          <option value="noda">{t("aiStyleNoda")}</option>
+          <option value="polite">{t("aiStylePolite")}</option>
+        </select>
+        <p className="hint" id="settings-assistant-style-help">{t("aiStyleHelp")}</p>
+      </div>
       <AssistantLook language={language} />
       {choice("mcp_enabled", "mcpEnable", "mcpEnableHelp")}
       {form.mcp_enabled ? (

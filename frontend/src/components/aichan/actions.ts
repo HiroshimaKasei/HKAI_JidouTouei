@@ -1,4 +1,4 @@
-// あい-ちゃん's 60 animations: a movement of her body, arms, eye and mouth, and things around her (hearts, snow …).
+// あい-ちゃん's 60 animations, and her meal: a movement of her body, arms, eye and mouth, and things around her (hearts, snow …).
 // She plays one by chance now and then while she stands still; on the days in calendar.ts mostly one of that day.
 // Each part is a CSS animation of aichan.css (only transform and opacity) and stops at once when an inspection starts.
 import type { Lang3 } from "./calendar.ts";
@@ -32,7 +32,7 @@ export type Body =
   | "swing"
   | "wake";
 export type Eye = "happy" | "closed" | "wink" | "star" | "heart" | "big" | "dizzy" | "up" | "wake";
-export type Mouth = "open" | "grin" | "yawn";
+export type Mouth = "open" | "grin" | "yawn" | "eat";
 export type Arms = "up" | "cheer" | "clap" | "wave" | "salute" | "hug" | "throw";
 export type Fx =
   | "sparkles"
@@ -75,6 +75,8 @@ export interface Action {
   wings?: "fast";
   fx?: Fx;
   fxColors?: string[];
+  /** a plate in front of her; what her outfit has in the hand is put away meanwhile */
+  food?: "okonomiyaki";
   event?: string;
   /** false: only when it is asked for (waking up, a new outfit) */
   random?: boolean;
@@ -102,6 +104,19 @@ export const ACTIONS: Action[] = [
     body: "twirl",
     eye: "happy",
     fx: "sparkles",
+    random: false,
+  },
+
+  // Her favourite food. She eats it only when nobody is at the PC (AssistantFloat.tsx), or in the settings.
+  {
+    id: "okonomiyaki",
+    name: N("お好み焼きを食べる", "Eat okonomiyaki", "Makan okonomiyaki"),
+    ms: 7000,
+    eye: "happy",
+    mouth: "eat",
+    arms: "hug",
+    fx: "hearts",
+    food: "okonomiyaki",
     random: false,
   },
 

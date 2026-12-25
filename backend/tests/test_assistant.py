@@ -30,6 +30,7 @@ from app.assistant.llama import LlamaServer
 from app.assistant.numbers import Known
 from app.main import app as application
 from app.services.sam_service import SamService
+from app.services.settings_service import ASSISTANT_STYLES
 
 AGENT = Caller("agent", frozenset({"R", "O"}))
 
@@ -334,7 +335,7 @@ def test_yes_on_the_screen_does_it(client, operating):
 def test_no_means_no_and_nothing_more_is_proposed(client, operating):
     person = Person(client, False)
     events = ask(client, "撮影して保存して")
-    assert shown(events) == "分かりました。実行しません。" and len(person.seen) == 1 and client_card(client) is None
+    assert shown(events) == "分かったのだ。実行しないのだ。" and len(person.seen) == 1 and client_card(client) is None
     assert [row["command"] for row in logged()] == ["take_picture"]
     assert logged()[-1]["result"] == "declined"
 
@@ -343,13 +344,16 @@ def test_without_an_answer_nothing_is_done(client, operating, monkeypatch):
     monkeypatch.setattr(service, "CONFIRM_S", 0.3)
     seen = []
     threading.Thread(target=lambda: seen.append(until(lambda: client_card(client))), daemon=True).start()
-    assert shown(ask(client, "撮影して")) == "返事がなかったので、実行していません。"
+    assert shown(ask(client, "撮影して")) == "返事がなかったから、実行していないのだ。"
     late = client.post(f"/api/assistant/cards/{seen[0]['id']}/answer", json={"yes": True}).json()
     assert late == {"accepted": False}
 
 
 def test_an_answer_that_only_claims_it_is_held_back(client, operating):
-    assert shown(ask(client, "したふりで保存して")) == "すみません、まだ実行していません。もう一度はっきり言ってください。"
+    noda, polite = "ごめんなのだ、まだ実行していないのだ。もう一度はっきり言ってほしいのだ。", "すみません、まだ実行していません。もう一度はっきり言ってください。"
+    assert shown(ask(client, "したふりで保存して")) == shown(ask(client, "のだふりで保存して")) == noda
+    switch(client, assistant_style="polite")
+    assert shown(ask(client, "のだふりで保存して")) == polite
 
 
 def test_an_announcement_becomes_the_operation(client, operating):
@@ -489,9 +493,44 @@ def test_wrong_inputs_and_unknown_commands_are_refused_and_logged(client, pc, ag
 def test_the_texts_are_complete_in_both_languages():
     for language in ("ja", "en"):
         for operate in (False, True):
-            prompt = texts.prompt(language, operate)
-            assert "{" not in prompt.system + prompt.reminder and texts.manual(language) in prompt.system
-            assert ("take_picture" in prompt.system) is operate
+            for style in ASSISTANT_STYLES:
+                prompt = texts.prompt(language, operate, style)
+                assert "{" not in prompt.system + prompt.reminder and texts.manual(language) in prompt.system
+                assert ("take_picture" in prompt.system) is operate
+                assert ("ボク" in prompt.system) is ("のだ" in prompt.reminder) is ((language, style) == ("ja", "noda"))
+
+
+def test_she_knows_what_this_machine_is_and_what_she_likes():
+    for language, facts in {
+        "ja": ("AI自動投影機", "広島化成の設計・技術課", "2026年12月25日のクリスマスに稼働", "上に付いているカメラ", "セグメンテーション AI", "影の形", "投影図"),
+        "en": ("AI自動投影機", "AI-assisted projection machine", "設計・技術課", "広島化成", "Christmas, 25 December 2026", "camera attached on top", "segmentation AI", "shadow", "projection drawing"),
+    }.items():
+        about = texts.manual(language).split("\n# ")[0]
+        assert not [fact for fact in facts if fact not in about]
+        assert "人が画面を見て判断" in about or "decided by a person" in about
+        assert not Known(texts.manual(language)).unknown({"ja": "2026年12月25日に稼働を始めたのだ。", "en": "It started on 25 December 2026."}[language])
+    assert "広島風お好み焼き" in texts.prompt("ja", False).system and "Hiroshima-style okonomiyaki" in texts.prompt("en", False).system
+
+
+def test_she_talks_in_the_chosen_style_and_starts_again_with_another_one(client, ready):
+    ask(client, "こんにちは")
+    ask(client, "こんにちは")
+    assert "ボク" in asked()[-1]["messages"][0]["content"] and len(asked()[-1]["messages"]) == 4
+    assert client.get("/api/assistant/status").json()["style"] == "noda"
+    switch(client, assistant_style="polite")
+    ask(client, "こんにちは")
+    messages = asked()[-1]["messages"]
+    assert "ボク" not in messages[0]["content"] and "です・ます" in messages[-1]["content"] and len(messages) == 2
+    assert client.post("/api/settings", json={"assistant_style": "robot"}).status_code == 400
+
+
+def test_noda_answers_go_through_the_same_checks():
+    from app.assistant.chat import _CLAIM, _OFFER
+
+    assert all(map(_CLAIM.search, ("保存したのだ！", "図面を開いたのだ。", "撮影が完了なのだ。")))
+    assert not any(map(_CLAIM.search, ("保存できなかったのだ。", "「保存」を押すのだ。", "まだ保存していないのだ。")))
+    assert _OFFER.match("何か困ったことがあれば、いつでも聞いてほしいのだ！")
+    assert not _OFFER.match("何か困ったことがあれば、担当者に聞いてほしいのだ。")
 
 
 # -- MCP ---------------------------------------------------------------------------------------------------------

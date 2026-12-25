@@ -16,6 +16,7 @@ from app.services.sam_models import DEFAULT_SAM_MODEL
 DRAWING_SELECTION_MODES = ("both", "folder", "upload")
 DRAWING_SOURCES = ("local", "google")
 SAM_DEVICES = ("auto", "cpu", "cuda")
+ASSISTANT_STYLES = ("noda", "polite")
 
 
 def _env_sam_device() -> str:
@@ -47,6 +48,8 @@ class AppSettings:
     # AI-chan on this PC, and whether she may propose operations (each one is confirmed on the screen).
     assistant_enabled: bool = False
     assistant_operate: bool = False
+    # How she talks in Japanese: noda = like ずんだもん (〜のだ), polite = です・ます.
+    assistant_style: str = "noda"
     # The same commands for agents on this PC, at /mcp.
     mcp_enabled: bool = False
     mcp_operate: bool = False
@@ -167,6 +170,8 @@ class SettingsService:
             values["sam_device"] = defaults.sam_device
         if values["drawing_source"] not in DRAWING_SOURCES:
             values["drawing_source"] = defaults.drawing_source
+        if values["assistant_style"] not in ASSISTANT_STYLES:
+            values["assistant_style"] = defaults.assistant_style
         for name, (low, high) in DAILY_LIMITS.items():
             values[name] = float(values[name]) if low <= values[name] <= high else getattr(defaults, name)
         values["daily_area"] = clean_area(values["daily_area"])
@@ -216,6 +221,8 @@ class SettingsService:
                 errors.append({"field": "daily_area", "code": "invalid_choice"})
         if values["sam_device"] not in SAM_DEVICES:
             errors.append({"field": "sam_device", "code": "invalid_choice"})
+        if values["assistant_style"] not in ASSISTANT_STYLES:
+            errors.append({"field": "assistant_style", "code": "invalid_choice"})
         if errors:
             raise SettingsValidationError(errors)
         return replace(current, **values)

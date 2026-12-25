@@ -9,9 +9,9 @@ import { OUTFITS } from "./outfits";
 const day = (text: string, year = 2026) => new Date(`${year}-${text}T12:00:00`);
 
 describe("AI-chan's outfits, animations and days", () => {
-  it("has 60 outfits and 60 animations with names in both languages", () => {
-    for (const list of [OUTFITS, ACTIONS]) {
-      expect(new Set(list.map((item) => item.id)).size).toBe(60);
+  it("has 60 outfits, 60 animations and a meal, with names in both languages", () => {
+    for (const [list, count] of [[OUTFITS, 60], [ACTIONS, 61]] as const) {
+      expect(new Set(list.map((item) => item.id)).size).toBe(count);
       expect(list.filter((item) => !item.name.ja || !item.name.en)).toEqual([]);
     }
   });
@@ -33,6 +33,18 @@ describe("AI-chan's outfits, animations and days", () => {
       expect(fitsDay(pickOutfit(OUTFITS, day("05-20"), () => i / 20), day("05-20"))).toBe(true);
       expect(pickAction(ACTIONS, day("05-20"), () => i / 20).event).toBeUndefined();
     }
+  });
+
+  it("never eats by chance, and puts away what she holds while she eats", () => {
+    for (let i = 0; i < 200; i++) expect(pickAction(ACTIONS, day("05-20"), () => i / 200).id).not.toBe("okonomiyaki");
+    const meal = ACTIONS.find((action) => action.id === "okonomiyaki")!;
+    const holding = OUTFITS.find((outfit) => outfit.hold)!;
+    const { container, rerender } = render(<AiChan outfit={holding} action={meal} />);
+    expect(container.querySelectorAll(".aichan-food")).toHaveLength(1);
+    expect(container.querySelectorAll(".aichan-armR")).toHaveLength(1);
+    rerender(<AiChan outfit={holding} mood="wait" action={meal} />); // SAM works
+    expect(container.querySelector(".aichan-food")).toBeNull();
+    expect(container.querySelectorAll(".aichan-armR")).toHaveLength(2);
   });
 
   it("can be drawn in every outfit and every animation", () => {
